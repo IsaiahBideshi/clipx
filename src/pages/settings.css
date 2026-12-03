@@ -112,6 +112,13 @@
   font-size: 0.9rem;
 }
 
+.settings-admin-hint {
+  max-width: 460px;
+  margin-left: 31px;
+  color: #d4d7dd;
+  font-size: 0.9rem;
+}
+
 .folder-path {
   font-weight: 700;
   color: #90caf9;

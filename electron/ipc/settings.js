@@ -4,6 +4,7 @@ import path from "path";
 import { applyClippingOptions } from "../services/obsService.js";
 import { fetchGames } from "../services/gamesApi.js";
 import { exportLogs } from "../services/logService.js";
+import { canElevate, isElevated } from "../utils/admin.js";
 
 const STARTUP_MINIMIZED_ARG = "--clipx-startup-minimized";
 
@@ -166,6 +167,8 @@ export function registerSettingsIpcHandlers() {
     setLaunchAtStartupEnabled(openAtLogin);
     return getLaunchAtStartupEnabled();
   });
+
+  ipcMain.handle("get-admin-state", () => ({ elevated: isElevated(), canElevate: canElevate() }));
 
   ipcMain.handle("logs:export", async () => {
     try {

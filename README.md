@@ -14,7 +14,7 @@ If something goes wrong, click **Export logs** in Settings and attach the zip it
 ## Features
 
 **Record**
-- Turn on clipping on the Recording page and press your hotkey to save the last few seconds. The hotkey works while you're in a game, even in fullscreen, but not while an app running as administrator is focused.
+- Turn on clipping on the Recording page and press your hotkey to save the last few seconds. The hotkey works while you're in a game, even in fullscreen, but not while an app running as administrator is focused, unless you turn on **Run as administrator** in Settings.
 - Record all your screens at once, with the main recording following your mouse or the app you're using.
 - Put your mic, your game and apps like Discord on their own audio tracks.
 - ClipX detects the game you're playing and names the clip after it. For apps it doesn't recognize, pick the game yourself.

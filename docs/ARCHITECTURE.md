@@ -16,7 +16,7 @@ Supabase is the database and auth provider. Uploaded clips are stored in Azure B
 | Path | What's in it |
 | --- | --- |
 | `electron/main.js` | Main process entry: window, local HTTP server, IPC registration |
-| `electron/startup.js` | Runs before every other import: dev userData, single-instance lock, logging |
+| `electron/startup.js` | Runs before every other import: dev userData, run-as-administrator relaunch, single-instance lock, logging |
 | `electron/preload.js` | The `window.clipx.*` bridge the renderer calls |
 | `electron/ipc/` | IPC handlers, grouped by area |
 | `electron/services/` | Clip index, editing/uploads, OBS recording, game detection, notifications, updates, Google auth |
@@ -107,6 +107,8 @@ Each recorder runs from `userData/obs/recorders/<key>/` with junctions to the sh
 ### Hotkey
 
 The clip hotkey is polled with `GetAsyncKeyState` (`electron/utils/keyState.js`, every 25 ms) instead of Electron's `globalShortcut`, because games that read raw input (e.g. League of Legends) switch off `RegisterHotKey` hotkeys while they're focused. Polling doesn't block the key from reaching other apps. Like OBS's own hotkeys, it can't see keys while an app running as administrator is focused.
+
+**Run as administrator** in Settings (`runAsAdmin` in `options.json`) works around that. It's only shown when the Windows account can elevate (`canElevate` in `electron/utils/admin.js`): on a standard account, UAC would run ClipX as a different user with a different `%APPDATA%`. `electron/startup.js` checks it before taking the single-instance lock. If ClipX isn't elevated, it restarts itself with `ShellExecuteW`'s `runas` verb, passing its arguments on (so `--clipx-startup-minimized` still applies at login), and quits without taking the lock. If the UAC prompt is declined, it carries on unelevated. Checking before the lock means a second launch while ClipX is in the tray is elevated before it hands off, because Windows blocks window messages from an unelevated process to an elevated one, and the single-instance handoff uses them. Child processes (OBS, ffmpeg, PowerShell) are elevated too.
 
 ### Notifications
 

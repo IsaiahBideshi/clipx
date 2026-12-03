@@ -82,6 +82,7 @@ export default function Settings() {
   const [launchAtStartup, setLaunchAtStartup] = useState(false);
   const [loadingLaunchAtStartup, setLoadingLaunchAtStartup] = useState(true);
   const [savingLaunchAtStartup, setSavingLaunchAtStartup] = useState(false);
+  const [adminState, setAdminState] = useState(null);
   const [showChangelog, setShowChangelog] = useState(false);
   const [exportingLogs, setExportingLogs] = useState(false);
   const [logsMessage, setLogsMessage] = useState(null);
@@ -198,9 +199,21 @@ export default function Settings() {
       }
     }
 
+    async function loadAdminState() {
+      try {
+        const state = await window.clipx?.getAdminState?.();
+        if (!cancelled) {
+          setAdminState(state || null);
+        }
+      } catch (err) {
+        console.error("Failed to load administrator state:", err);
+      }
+    }
+
     loadOptions();
     loadUpdateState();
     loadLaunchAtStartup();
+    loadAdminState();
     return () => {
       cancelled = true;
     };
@@ -314,6 +327,25 @@ export default function Settings() {
                     }
                     label="Launch at startup"
                   />
+                  {adminState?.canElevate && (
+                    <>
+                      <FormControlLabel
+                        control={
+                          <Checkbox
+                            checked={Boolean(options.runAsAdmin)}
+                            onChange={(e) => {
+                              updateOption("runAsAdmin", e.target.checked);
+                            }}
+                          />
+                        }
+                        label="Run as administrator"
+                      />
+                      <span className="settings-admin-hint">
+                        Lets the clip hotkey work in games that run as administrator. Windows asks for permission each time ClipX starts.
+                        {Boolean(options.runAsAdmin) !== adminState.elevated && " Applies the next time ClipX starts."}
+                      </span>
+                    </>
+                  )}
                 </FormGroup>
               )}
             </section>
