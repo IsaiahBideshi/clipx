@@ -16,7 +16,7 @@ createRoot(document.getElementById('root')).render(
       persistOptions={{
         persister: queryPersister,
         maxAge: QUERY_CACHE_MAX_AGE_MS,
-        buster: "library-clip-tags",
+        buster: "local-options",
         dehydrateOptions: {
           shouldDehydrateQuery: (query) => {
             const [scope, resource, , , cursor] = query.queryKey;
