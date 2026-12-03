@@ -1,4 +1,4 @@
-import { hasSingleInstanceLock, isDev } from "./startup.js";
+import { getStoredOptions, hasSingleInstanceLock, isDev } from "./startup.js";
 import { app, BrowserWindow, Menu, protocol, Tray, ipcMain } from "electron";
 import http from "http";
 import fs from "fs";
@@ -124,22 +124,6 @@ function stopRendererServer() {
   if (rendererServer?.server) {
     rendererServer.server.close();
     rendererServer = null;
-  }
-}
-
-function getOptionsPath() {
-  return path.join(app.getPath("appData"), "clipx", "options.json");
-}
-
-function getStoredOptions() {
-  try {
-    const data = fs.readFileSync(getOptionsPath(), "utf-8");
-    return data.trim() ? JSON.parse(data) : {};
-  } catch (error) {
-    if (error?.code !== "ENOENT") {
-      console.error("ClipX: Failed to read options.json:", error);
-    }
-    return {};
   }
 }
 
