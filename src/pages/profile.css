@@ -59,6 +59,7 @@
   align-items: flex-start;
   gap: 16px;
   margin-bottom: 20px;
+  text-align: left;
 }
 
 .profile-hero h2 {
