@@ -2,6 +2,8 @@ import { supabase, getAuthenticatedUser } from '../auth.js'
 import { generateSasUrl, deleteBlob, getStreamBlobName, BlobNotFoundError, SUPPORTED_CONTAINERS, CONTAINER_NAME, THUMBS_CONTAINER_NAME } from './azure.js'
 import { areFriends } from '../friendships.js'
 
+const MAX_UPLOAD_BYTES = 2 * 1024 ** 3
+
 export default async function handler(req, res) {
   const allowedOrigin = process.env.CORS_ORIGIN || '*'
   res.setHeader('Access-Control-Allow-Origin', allowedOrigin)
@@ -213,12 +215,18 @@ export default async function handler(req, res) {
         return res.status(401).json({ data: null, error: authError })
       }
 
-      const { name, contentType, container = CONTAINER_NAME } = req.body || {}
+      const { name, contentType, container = CONTAINER_NAME, size } = req.body || {}
       if (!name || !contentType) {
         return res.status(400).json({ data: null, error: 'Missing "name" or "contentType" in request body' })
       }
       if (!SUPPORTED_CONTAINERS.includes(container)) {
         return res.status(400).json({ data: null, error: `Unsupported container "${container}"` })
+      }
+      if (!Number.isSafeInteger(size) || size < 0) {
+        return res.status(400).json({ data: null, error: 'Update ClipX to the latest version to upload clips' })
+      }
+      if (size > MAX_UPLOAD_BYTES) {
+        return res.status(413).json({ data: null, error: "Clips larger than 2 GB can't be uploaded" })
       }
 
       try {
@@ -226,7 +234,7 @@ export default async function handler(req, res) {
         if (!canWrite) {
           return res.status(403).json({ data: null, error: 'You do not have permission to write to this blob' })
         }
-        
+
         const url = await generateSasUrl(name, 'w', container)
         return res.status(200).json({ data: { url, name }, error: null })
       } catch (err) {

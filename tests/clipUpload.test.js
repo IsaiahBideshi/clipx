@@ -40,6 +40,7 @@ async function startFakeAzure({ holdBlocksUntil = 0, isExpired = () => false } =
   const events = new EventEmitter();
   const uploads = [];
   const deletes = [];
+  const sizes = [];
   const blockBytes = new Map();
   const held = [];
   let openBlocks = 0;
@@ -58,6 +59,7 @@ async function startFakeAzure({ holdBlocksUntil = 0, isExpired = () => false } =
         deletes.push(body.name);
         return sendJson(res, 200, { data: null });
       }
+      sizes.push(body.size);
       const blobPath = [body.container, ...body.name.split("/")].map(encodeURIComponent).join("/");
       return sendJson(res, 200, { data: { url: `${fake.base}/blob/${blobPath}?sig=fake`, name: body.name } });
     }
@@ -99,6 +101,7 @@ async function startFakeAzure({ holdBlocksUntil = 0, isExpired = () => false } =
     events,
     uploads,
     deletes,
+    sizes,
     get peakBlocks() {
       return peakBlocks;
     },
@@ -150,6 +153,7 @@ test("uploads the clip without waiting for the stream copy to render", HANG_WATC
     [result.blobName, 1000],
     [result.blobName.replace(/\.mp4$/, ".stream.mp4"), 500],
   ]);
+  assert.deepEqual(fake.sizes, [1000, 500]);
 });
 
 test("reports uploaded bytes across the clip and its stream copy", HANG_WATCHDOG, async (t) => {
