@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.4
+
+- New: Run as administrator option in Settings, so the clip hotkey works in games that run as administrator.
+- New: Uploads are limited to 2 GB per clip.
+
 ## v1.3.3
 
 - New: Cancel an upload in notifications.
