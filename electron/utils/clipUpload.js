@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import { buildStreamBlobName } from "./streamCopy.js";
 
 const CLIPS_CONTAINER = "clips";
@@ -15,13 +16,14 @@ async function requireAccessToken(api) {
 }
 
 async function uploadBlob(api, { name, contentType, filePath, container = CLIPS_CONTAINER, onProgress, signal }) {
+  const { size } = await fs.promises.stat(filePath);
   const sasRes = await fetch(`${api.base}/api/clips`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${await requireAccessToken(api)}`,
     },
-    body: JSON.stringify({ name, contentType, container }),
+    body: JSON.stringify({ name, contentType, container, size }),
     signal,
   });
 
