@@ -37,7 +37,7 @@ test("describes the primary and secondary files of a clip", () => {
   });
 
   assert.equal(manifest.files[0].file, "Clip 2026-10-05 09-03-07.mp4");
-  assert.deepEqual(manifest.files[0].audioTracks.map((track) => [track.index, track.name, track.kind]), [[1, "Full mix", "mix"], [2, "Microphone", "mic"]]);
+  assert.deepEqual(manifest.files[0].audioTracks.map((track) => [track.index, track.name, track.kind]), [[1, "Full mix", "mix"], [2, "Microphone", "mic"], [3, "Desktop audio", "desktop"]]);
   assert.deepEqual(getAudioTrackNames().map((track) => track.kind), ["mix"]);
   assert.equal(getManifestFile(manifest, "screen 2.MP4").role, "secondary");
   assert.equal(getManifestFile(manifest, "other.mp4"), null);

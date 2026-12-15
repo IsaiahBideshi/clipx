@@ -118,9 +118,9 @@ test("estimates load from resolution and fps", () => {
   assert.equal(estimateLoad(planRecorders(screens, { clipPrimaryHeight: 2160, clipSecondaryHeight: 1440, clipSecondaryFps: 60 })), "Heavy");
 });
 
-test("records the full mix, plus the mic on track 2 when it's on", () => {
+test("records the full mix, plus the mic and desktop audio apart when the mic is on", () => {
   assert.equal(getRecTracks(false), 0b1);
-  assert.equal(getRecTracks(true), 0b11);
+  assert.equal(getRecTracks(true), 0b111);
   assert.deepEqual(toAudioTrackMap(1, 2), { 1: true, 2: true, 3: false, 4: false, 5: false, 6: false });
 });
 

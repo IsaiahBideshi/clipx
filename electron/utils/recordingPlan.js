@@ -1,6 +1,7 @@
 export const QUALITY_HEIGHTS = [2160, 1440, 1080, 720, 480];
 export const QUALITY_FPS = [60, 30];
 export const MIC_TRACK = 2;
+export const DESKTOP_TRACK = 3;
 export const OBS_AUDIO_TRACKS = 6;
 export const MIN_CLIP_SECONDS = 5;
 export const MAX_CLIP_SECONDS = 600;
@@ -190,7 +191,7 @@ export function estimateLoad(recorders) {
 }
 
 export function getRecTracks(mic) {
-  return mic ? 0b11 : 0b1;
+  return mic ? 0b111 : 0b1;
 }
 
 export function pickAudioProcesses(sessionPids, processes) {

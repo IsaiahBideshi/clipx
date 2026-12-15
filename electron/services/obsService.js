@@ -26,6 +26,7 @@ import {
   pickEncoder,
 } from "../utils/obsConfig.js";
 import {
+  DESKTOP_TRACK,
   MIC_TRACK,
   findMonitorItem,
   getDuplicateScreen,
@@ -464,7 +465,7 @@ async function refreshMonitorItems(recorder) {
 
 async function setupAudio(recorder, options, ensureInput, existingInputs) {
   await ensureInput(DESKTOP_AUDIO_INPUT_NAME, "wasapi_output_capture");
-  await recorderRequest(recorder, "SetInputAudioTracks", { inputName: DESKTOP_AUDIO_INPUT_NAME, inputAudioTracks: toAudioTrackMap(1) });
+  await recorderRequest(recorder, "SetInputAudioTracks", { inputName: DESKTOP_AUDIO_INPUT_NAME, inputAudioTracks: toAudioTrackMap(1, options.clipMic ? DESKTOP_TRACK : null) });
 
   await ensureInput(MIC_INPUT_NAME, "wasapi_input_capture");
   await recorderRequest(recorder, "SetInputMute", { inputName: MIC_INPUT_NAME, inputMuted: !options.clipMic });
@@ -864,7 +865,7 @@ function prepareClipTracks(primaryPath, hasAppTracks) {
   }
 }
 
-async function finalizeClip(createdAt, savedFiles, options, duplicate, { game, sessionId }, appTracks = []) {
+async function finalizeClip(createdAt, savedFiles, options, duplicate, { game, sessionId }, audioTracks = null) {
   const replaysDir = path.join(options.clipsFolder, REPLAYS_DIR_NAME);
   const folderName = await getUniqueDir(replaysDir, getClipName(createdAt, game?.name));
   const clipDir = path.join(replaysDir, folderName);
@@ -892,7 +893,7 @@ async function finalizeClip(createdAt, savedFiles, options, duplicate, { game, s
     primary: {
       follows,
       screen: follows ? null : describeScreen(fixedScreenId ?? primary.recorder.screenId),
-      audioTracks: [...getAudioTrackNames({ mic: options.clipMic }), ...appTracks],
+      audioTracks: audioTracks || getAudioTrackNames({ mic: options.clipMic }),
     },
     secondaries,
   });
@@ -911,9 +912,9 @@ async function finalizeClip(createdAt, savedFiles, options, duplicate, { game, s
   const copyIndex = duplicate?.keep === "screen" ? secondaries.findIndex((saved) => saved.recorder.screenId === duplicate.screenId) : -1;
   const primaryPath = path.join(clipDir, manifest.files[0].file);
   if (copyIndex !== -1) {
-    void moveAudioToScreen(options.clipsFolder, primaryPath, manifest.files[copyIndex + 1].file).then(() => prepareClipTracks(primaryPath, appTracks.length > 0));
+    void moveAudioToScreen(options.clipsFolder, primaryPath, manifest.files[copyIndex + 1].file).then(() => prepareClipTracks(primaryPath, Boolean(audioTracks)));
   } else {
-    prepareClipTracks(primaryPath, appTracks.length > 0);
+    prepareClipTracks(primaryPath, Boolean(audioTracks));
   }
 
   return manifest;
@@ -946,6 +947,10 @@ async function writeClip(options) {
     const follows = recorders.get("main").plan.screenId === null && skippedScreenId === null;
     const files = active.map((recorder) => ({ role: recorder.key === "main" ? "primary" : "secondary", follows }));
     const notifySaved = () => notify("saved", "Clip saved", describeClip({ game: clipGame.game, seconds: options.clipSeconds, files }));
+    if (options.clipAppTracks) {
+      await recorderRequest(recorders.get("main"), "CallVendorRequest", { vendorName: OBS_PLUGIN_NAME, requestType: "SnapshotAudio", requestData: {} })
+        .catch((error) => console.warn("ClipX: Couldn't snapshot the app audio:", error));
+    }
     const endFrame = Number((process.hrtime.bigint() * BigInt(APP_SAMPLE_RATE)) / 1000000000n);
     const results = await Promise.allSettled(active.map((recorder) => waitForSave(recorder, recorder.key === "main" ? notifySaved : null)));
     const savedFiles = results
@@ -979,8 +984,9 @@ async function finishClip(createdAt, savedFiles, results, active, options, dupli
 
   try {
     const mainSaved = savedFiles.find(({ recorder }) => recorder.key === "main");
-    const appTracks = appAudio ? await buildClipAppTracks(mainSaved, appAudio, clipGame.game, getAudioTrackNames({ mic: options.clipMic }).length + 1) : [];
-    const manifest = await finalizeClip(createdAt, savedFiles, options, duplicate, clipGame, appTracks);
+    const keptTracks = getAudioTrackNames({ mic: options.clipMic }).filter((track) => track.kind !== "desktop");
+    const appTracks = appAudio ? await buildClipAppTracks(mainSaved, appAudio, clipGame.game, keptTracks.length + 1) : [];
+    const manifest = await finalizeClip(createdAt, savedFiles, options, duplicate, clipGame, appTracks.length ? [...keptTracks, ...appTracks] : null);
     console.info(`ClipX: Saved a clip in ${Date.now() - createdAt.getTime()} ms (${describeClip(manifest)}, ${savedFiles.length}/${results.length} files).`);
     const failedCount = results.length - savedFiles.length;
     results.forEach((result, index) => {
@@ -1102,7 +1108,10 @@ async function applyOptions(next) {
   syncGameDetection(next);
 
   if (!recorders.size || getLaunchKey(next) !== getLaunchKey(previous)) {
-    await Promise.allSettled([savingClip, ...finishingClips]);
+    while (savingClip || finishingClips.size) {
+      await savingClip?.catch(() => {});
+      await Promise.allSettled([...finishingClips]);
+    }
     if (appliedOptions !== next) {
       return;
     }

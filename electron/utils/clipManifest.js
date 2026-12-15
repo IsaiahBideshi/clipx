@@ -27,7 +27,7 @@ export function getClipName(date, gameName) {
 export function getAudioTrackNames({ mic = false } = {}) {
   return [
     { index: 1, name: "Full mix", kind: "mix" },
-    ...(mic ? [{ index: 2, name: "Microphone", kind: "mic" }] : []),
+    ...(mic ? [{ index: 2, name: "Microphone", kind: "mic" }, { index: 3, name: "Desktop audio", kind: "desktop" }] : []),
   ];
 }
 
