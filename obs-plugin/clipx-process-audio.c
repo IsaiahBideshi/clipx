@@ -403,10 +403,12 @@ static void watch_sessions(IMMDeviceEnumerator *enumerator, IAudioSessionManager
 		IMMDevice *device = NULL;
 		IAudioSessionManager2 *manager = NULL;
 		IAudioSessionEnumerator *sessions = NULL;
+		int existing = 0;
 		if (SUCCEEDED(IMMDeviceCollection_Item(devices, i, &device)) &&
 		    SUCCEEDED(IMMDevice_Activate(device, &CLIPX_IID_IAudioSessionManager2, CLSCTX_ALL, NULL, (void **)&manager)) &&
 		    SUCCEEDED(IAudioSessionManager2_GetSessionEnumerator(manager, &sessions)) &&
 		    SUCCEEDED(IAudioSessionManager2_RegisterSessionNotification(manager, &session_watch))) {
+			IAudioSessionEnumerator_GetCount(sessions, &existing);
 			managers[(*count)++] = manager;
 			manager = NULL;
 		}
@@ -435,10 +437,14 @@ static DWORD WINAPI watch_thread_main(void *data)
 	if (SUCCEEDED(CoCreateInstance(&CLIPX_CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &CLIPX_IID_IMMDeviceEnumerator, (void **)&enumerator))) {
 		IMMDeviceEnumerator_RegisterEndpointNotificationCallback(enumerator, &device_watch);
 		HANDLE events[] = {watch_stop, devices_changed};
-		do {
+		watch_sessions(enumerator, managers, &count);
+		while (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1) {
 			unwatch_sessions(managers, &count);
 			watch_sessions(enumerator, managers, &count);
-		} while (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1);
+			obs_data_t *data = obs_data_create();
+			obs_websocket_vendor_emit_event(vendor, "AudioDevicesChanged", data);
+			obs_data_release(data);
+		}
 		unwatch_sessions(managers, &count);
 		IMMDeviceEnumerator_UnregisterEndpointNotificationCallback(enumerator, &device_watch);
 		IMMDeviceEnumerator_Release(enumerator);

@@ -307,7 +307,7 @@ function closeRecorderSocket(recorder) {
 }
 
 function handleRecorderEvent(recorder, { eventType, eventData }) {
-  if (eventType === "VendorEvent" && eventData.vendorName === OBS_PLUGIN_NAME && eventData.eventType === "AudioSessionCreated") {
+  if (eventType === "VendorEvent" && eventData.vendorName === OBS_PLUGIN_NAME) {
     runOtherAppsSync();
   }
 
