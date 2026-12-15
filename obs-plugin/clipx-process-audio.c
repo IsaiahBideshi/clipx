@@ -58,6 +58,9 @@ static ULONG STDMETHODCALLTYPE activation_release(IActivateAudioInterfaceComplet
 	struct activation *activation = (struct activation *)self;
 	LONG refs = InterlockedDecrement(&activation->refs);
 	if (refs == 0) {
+		if (activation->client) {
+			IAudioClient_Release(activation->client);
+		}
 		CloseHandle(activation->done);
 		free(activation);
 	}
@@ -86,7 +89,7 @@ static IActivateAudioInterfaceCompletionHandlerVtbl activation_vtbl = {
 	activation_completed,
 };
 
-static IAudioClient *activate_process_loopback(DWORD pid)
+static IAudioClient *activate_process_loopback(DWORD pid, HANDLE stop)
 {
 	struct activation *activation = calloc(1, sizeof(*activation));
 	activation->iface.lpVtbl = &activation_vtbl;
@@ -101,9 +104,11 @@ static IAudioClient *activate_process_loopback(DWORD pid)
 
 	IAudioClient *client = NULL;
 	IActivateAudioInterfaceAsyncOperation *operation = NULL;
+	HANDLE events[] = {activation->done, stop};
 	if (SUCCEEDED(ActivateAudioInterfaceAsync(L"VAD\\Process_Loopback", &CLIPX_IID_IAudioClient, &variant, &activation->iface, &operation)) &&
-	    WaitForSingleObject(activation->done, 5000) == WAIT_OBJECT_0) {
+	    WaitForMultipleObjects(2, events, FALSE, 5000) == WAIT_OBJECT_0) {
 		client = activation->client;
+		activation->client = NULL;
 	}
 	if (operation) {
 		IActivateAudioInterfaceAsyncOperation_Release(operation);
@@ -117,14 +122,15 @@ static void capture_packets(struct capture *capture, IAudioCaptureClient *captur
 	float *silence = NULL;
 	UINT32 silence_frames = 0;
 	HANDLE events[] = {capture->stop, ready};
+	HRESULT result = S_OK;
 
-	while (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1) {
+	while (SUCCEEDED(result) && WaitForMultipleObjects(2, events, FALSE, 1000) != WAIT_OBJECT_0) {
 		UINT32 frames = 0;
-		while (SUCCEEDED(IAudioCaptureClient_GetNextPacketSize(capture_client, &frames)) && frames > 0) {
+		while (SUCCEEDED(result = IAudioCaptureClient_GetNextPacketSize(capture_client, &frames)) && frames > 0) {
 			BYTE *data = NULL;
 			DWORD flags = 0;
 			UINT64 qpc = 0;
-			if (FAILED(IAudioCaptureClient_GetBuffer(capture_client, &data, &frames, &flags, NULL, &qpc))) {
+			if (FAILED(result = IAudioCaptureClient_GetBuffer(capture_client, &data, &frames, &flags, NULL, &qpc))) {
 				break;
 			}
 			if (flags & AUDCLNT_BUFFERFLAGS_SILENT) {
@@ -150,27 +156,23 @@ static void capture_packets(struct capture *capture, IAudioCaptureClient *captur
 	free(silence);
 }
 
-static DWORD WINAPI capture_thread(void *data)
+static bool capture_once(struct capture *capture)
 {
-	struct capture *capture = data;
-	CoInitializeEx(NULL, COINIT_MULTITHREADED);
-
-	IAudioClient *client = activate_process_loopback(capture->pid);
+	IAudioClient *client = activate_process_loopback(capture->pid, capture->stop);
 	IAudioCaptureClient *capture_client = NULL;
 	HANDLE ready = CreateEvent(NULL, FALSE, FALSE, NULL);
 	WAVEFORMATEX format = {WAVE_FORMAT_IEEE_FLOAT, CHANNELS, SAMPLE_RATE, SAMPLE_RATE * BYTES_PER_FRAME, BYTES_PER_FRAME, 32, 0};
 	DWORD flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
 		      AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
 
-	if (client && SUCCEEDED(IAudioClient_Initialize(client, AUDCLNT_SHAREMODE_SHARED, flags, 2000000, 0, &format, NULL)) &&
-	    SUCCEEDED(IAudioClient_SetEventHandle(client, ready)) &&
-	    SUCCEEDED(IAudioClient_GetService(client, &CLIPX_IID_IAudioCaptureClient, (void **)&capture_client)) &&
-	    SUCCEEDED(IAudioClient_Start(client))) {
+	bool started = client && SUCCEEDED(IAudioClient_Initialize(client, AUDCLNT_SHAREMODE_SHARED, flags, 2000000, 0, &format, NULL)) &&
+		       SUCCEEDED(IAudioClient_SetEventHandle(client, ready)) &&
+		       SUCCEEDED(IAudioClient_GetService(client, &CLIPX_IID_IAudioCaptureClient, (void **)&capture_client)) &&
+		       SUCCEEDED(IAudioClient_Start(client));
+	if (started) {
 		blog(LOG_INFO, "[clipx-process-audio] Capturing process %lu", capture->pid);
 		capture_packets(capture, capture_client, ready);
 		IAudioClient_Stop(client);
-	} else {
-		blog(LOG_WARNING, "[clipx-process-audio] Failed to capture process %lu", capture->pid);
 	}
 
 	if (capture_client) {
@@ -180,6 +182,22 @@ static DWORD WINAPI capture_thread(void *data)
 		IAudioClient_Release(client);
 	}
 	CloseHandle(ready);
+	return started;
+}
+
+static DWORD WINAPI capture_thread(void *data)
+{
+	struct capture *capture = data;
+	bool warned = false;
+	CoInitializeEx(NULL, COINIT_MULTITHREADED);
+	do {
+		if (capture_once(capture)) {
+			warned = false;
+		} else if (!warned) {
+			blog(LOG_WARNING, "[clipx-process-audio] Failed to capture process %lu, retrying", capture->pid);
+			warned = true;
+		}
+	} while (WaitForSingleObject(capture->stop, 1000) == WAIT_TIMEOUT);
 	CoUninitialize();
 	return 0;
 }
