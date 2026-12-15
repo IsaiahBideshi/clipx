@@ -8,7 +8,7 @@ export const OBS_PLUGIN_SOURCE_DIR = fileURLToPath(new URL("../obs-plugin/", imp
 
 export function getObsPluginStamp() {
   const hash = crypto.createHash("sha256");
-  for (const file of ["clipx-process-audio.c", "obs.def"]) {
+  for (const file of fs.readdirSync(OBS_PLUGIN_SOURCE_DIR).sort()) {
     hash.update(fs.readFileSync(path.join(OBS_PLUGIN_SOURCE_DIR, file), "utf8").replace(/\r\n/g, "\n"));
   }
   return { obsVersion: OBS_VERSION, source: hash.digest("hex") };

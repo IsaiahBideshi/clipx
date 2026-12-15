@@ -12,7 +12,7 @@ import { getCachedThumbnailPath, getClipGroup, markIndexedClipMissing, upsertInd
 import { getCurrentGame, getGameForClip, setGameForCurrentExe, startGameDetection, stopGameDetection } from "./gameDetectionService.js";
 import { findProcessPath, getForegroundWindow, listProcesses } from "../utils/foregroundWindow.js";
 import { listAudioSessionPids } from "../utils/audioSessions.js";
-import { PROCESS_AUDIO_INPUT_KIND, installObsPlugin } from "../utils/obsPlugin.js";
+import { OBS_PLUGIN_NAME, PROCESS_AUDIO_INPUT_KIND, installObsPlugin } from "../utils/obsPlugin.js";
 import { isHotkeyDown, parseAccelerator } from "../utils/accelerator.js";
 import { isKeyDown } from "../utils/keyState.js";
 import {
@@ -26,22 +26,24 @@ import {
   pickEncoder,
 } from "../utils/obsConfig.js";
 import {
-  OBS_AUDIO_TRACKS,
+  DESKTOP_TRACK,
+  MIC_TRACK,
   findMonitorItem,
   getDuplicateScreen,
   getFollowScreens,
   getRecordingOptions,
   numberScreens,
   pickFollowScreen,
-  pickOtherAudioProcesses,
-  planAudioTracks,
+  getRecTracks,
+  pickAudioProcesses,
   planRecorders,
-  routeAudioTracks,
   toAudioTrackMap,
 } from "../utils/recordingPlan.js";
 import { CLIP_MANIFEST_NAME, buildClipManifest, describeClip, getAudioTrackNames, getClipName, keepManifestFile } from "../utils/clipManifest.js";
 import { copyScreenAudio } from "../utils/screenAudio.js";
 import { extractClipTracks } from "./clipService.js";
+import { buildAppTracks } from "./appTrackService.js";
+import { APP_SAMPLE_RATE } from "../utils/appTracks.js";
 import { showToast } from "./toastService.js";
 
 const execFileAsync = promisify(execFile);
@@ -53,15 +55,18 @@ const DISPLAY_INPUT_NAME = "ClipX Display";
 const DESKTOP_AUDIO_INPUT_NAME = "ClipX Desktop Audio";
 const MIC_INPUT_NAME = "ClipX Microphone";
 const APP_LIST_INPUT_NAME = "ClipX App List";
+const LEGACY_TRACK_INPUT_PREFIX = "ClipX Track ";
 const OTHER_APP_INPUT_PREFIX = "ClipX Other App ";
-const OTHER_APPS_SYNC_INTERVAL_MS = 1000;
+const OTHER_APPS_SYNC_INTERVAL_MS = 5000;
 const CONNECT_TIMEOUT_MS = 30 * 1000;
 const CONNECT_RETRY_MS = 500;
 const SAVE_TIMEOUT_MS = 20 * 1000;
+const APP_AUDIO_TIMEOUT_MS = 30 * 1000;
+const APP_AUDIO_DIR_PREFIX = "clipx-app-audio-";
 const FOLLOW_INTERVAL_MS = 500;
 const HOTKEY_POLL_MS = 25;
 const IDENTIFY_DURATION_MS = 2500;
-const OUTPUTS_EVENT_SUBSCRIPTION = 1 << 6;
+const EVENT_SUBSCRIPTIONS = (1 << 6) | (1 << 9);
 
 const LOW_DISK_BYTES = 5 * 1024 ** 3;
 
@@ -78,6 +83,10 @@ let savingClip = null;
 let watchingDisplays = false;
 let applyQueue = Promise.resolve();
 const recorders = new Map();
+const capturedApps = new Map();
+const savedAppAudio = new Map();
+const pendingClips = [];
+const finishingClips = new Set();
 
 function getScreens() {
   const primaryId = screen.getPrimaryDisplay().id;
@@ -104,6 +113,7 @@ function getSnapshot() {
     recorderCount: recorders.size,
     recordings: [...recorders.values()].map((recorder) => ({ role: recorder.plan.role, screenId: recorder.plan.screenId })),
     game: getCurrentGame(),
+    pendingClips,
   };
 }
 
@@ -284,7 +294,7 @@ async function writeRecorderConfig(recorder, options, connection, encoder) {
     output: recorder.plan.output,
     fps: recorder.plan.fps,
     bitrate: recorder.plan.bitrate,
-    recTracks: recorder.plan.audio ? planAudioTracks(options.clipAudioTracks).recTracks : 1,
+    recTracks: recorder.plan.audio ? getRecTracks(options.clipMic) : 1,
   });
 
   await fs.promises.mkdir(recorder.stagingDir, { recursive: true });
@@ -307,6 +317,22 @@ function closeRecorderSocket(recorder) {
 }
 
 function handleRecorderEvent(recorder, { eventType, eventData }) {
+  if (eventType === "VendorEvent" && eventData.vendorName === OBS_PLUGIN_NAME) {
+    if (eventData.eventType === "AudioSaved") {
+      if (recorder.key === "main") {
+        const key = toPathKey(eventData.eventData.replayPath);
+        const waiter = savedAppAudio.get(key);
+        if (typeof waiter === "function") {
+          waiter(eventData.eventData.dir);
+        } else {
+          savedAppAudio.set(key, eventData.eventData.dir);
+        }
+      }
+    } else if (appliedOptions?.clipAppTracks) {
+      runOtherAppsSync();
+    }
+  }
+
   if (eventType === "ReplayBufferSaved") {
     recorder.saveWaiter?.resolve(eventData.savedReplayPath);
   }
@@ -340,7 +366,7 @@ function openSocket(recorder, { port, password }) {
           op: 1,
           d: {
             rpcVersion: 1,
-            eventSubscriptions: OUTPUTS_EVENT_SUBSCRIPTION,
+            eventSubscriptions: EVENT_SUBSCRIPTIONS,
             authentication: d.authentication
               ? obsAuth(password, d.authentication.salt, d.authentication.challenge)
               : undefined,
@@ -437,60 +463,29 @@ async function refreshMonitorItems(recorder) {
   recorder.monitorItems = propertyItems;
 }
 
-function toWindowMatch(exe) {
-  return exe ? `::${exe}` : "";
-}
-
-function getGameTrackExe() {
-  return getCurrentGame()?.exe || "";
-}
-
 async function setupAudio(recorder, options, ensureInput, existingInputs) {
-  const audio = planAudioTracks(options.clipAudioTracks);
-
   await ensureInput(DESKTOP_AUDIO_INPUT_NAME, "wasapi_output_capture");
+  await recorderRequest(recorder, "SetInputAudioTracks", { inputName: DESKTOP_AUDIO_INPUT_NAME, inputAudioTracks: toAudioTrackMap(1, options.clipMic ? DESKTOP_TRACK : null) });
 
   await ensureInput(MIC_INPUT_NAME, "wasapi_input_capture");
-  await recorderRequest(recorder, "SetInputMute", { inputName: MIC_INPUT_NAME, inputMuted: !audio.micTrack });
-  await recorderRequest(recorder, "SetInputAudioTracks", { inputName: MIC_INPUT_NAME, inputAudioTracks: toAudioTrackMap(1, audio.micTrack) });
-
-  await ensureInput(APP_LIST_INPUT_NAME, "wasapi_process_output_capture");
-  await recorderRequest(recorder, "SetInputMute", { inputName: APP_LIST_INPUT_NAME, inputMuted: true });
-  await recorderRequest(recorder, "SetInputAudioTracks", { inputName: APP_LIST_INPUT_NAME, inputAudioTracks: toAudioTrackMap() });
-
-  for (let index = 2; index <= OBS_AUDIO_TRACKS; index++) {
-    const inputName = `ClipX Track ${index}`;
-    const track = audio.tracks.find((candidate) => candidate.index === index && candidate.kind !== "mic");
-    if (!track) {
-      if (existingInputs.has(inputName)) {
-        await recorderRequest(recorder, "RemoveInput", { inputName });
-      }
-      continue;
-    }
-
-    const exe = track.kind === "game" ? getGameTrackExe() : track.exe;
-    await ensureInput(inputName, "wasapi_process_output_capture", { window: toWindowMatch(exe), priority: 2 });
-  }
+  await recorderRequest(recorder, "SetInputMute", { inputName: MIC_INPUT_NAME, inputMuted: !options.clipMic });
+  await recorderRequest(recorder, "SetInputVolume", { inputName: MIC_INPUT_NAME, inputVolumeMul: 1 });
+  await recorderRequest(recorder, "SetInputAudioTracks", { inputName: MIC_INPUT_NAME, inputAudioTracks: toAudioTrackMap(1, MIC_TRACK) });
 
   for (const inputName of existingInputs) {
-    if (inputName.startsWith(OTHER_APP_INPUT_PREFIX) && !audio.otherAppsTrack) {
+    if (inputName === APP_LIST_INPUT_NAME || inputName.startsWith(LEGACY_TRACK_INPUT_PREFIX)) {
       await recorderRequest(recorder, "RemoveInput", { inputName });
-      existingInputs.delete(inputName);
+    } else if (inputName.startsWith(OTHER_APP_INPUT_PREFIX) && !options.clipAppTracks) {
+      await recorderRequest(recorder, "RemoveInput", { inputName });
+    } else if (inputName.startsWith(OTHER_APP_INPUT_PREFIX)) {
+      await recorderRequest(recorder, "SetInputAudioTracks", { inputName, inputAudioTracks: toAudioTrackMap() });
     }
   }
-
-  await applyMix(recorder, audio);
 }
 
-async function syncOtherApps(recorder, options) {
-  const audio = planAudioTracks(options.clipAudioTracks);
-  if (!audio.otherAppsTrack) {
-    return;
-  }
-
-  const trackedExes = audio.tracks.filter((track) => track.kind !== "mic").map((track) => (track.kind === "game" ? getGameTrackExe() : track.exe));
-  const picked = pickOtherAudioProcesses(listAudioSessionPids(), trackedExes, listProcesses());
-  const wanted = new Map(picked.map((process) => [`${OTHER_APP_INPUT_PREFIX}${process.exeName} ${process.pid}`, process.pid]));
+async function syncAppCaptures(recorder) {
+  const picked = pickAudioProcesses(listAudioSessionPids(), listProcesses());
+  const wanted = new Map(picked.map((process) => [`${OTHER_APP_INPUT_PREFIX}${process.exeName} ${process.pid}`, process]));
 
   const { inputs } = await recorderRequest(recorder, "GetInputList");
   const existing = new Set(inputs.map((input) => input.inputName).filter((inputName) => inputName.startsWith(OTHER_APP_INPUT_PREFIX)));
@@ -501,7 +496,8 @@ async function syncOtherApps(recorder, options) {
   }
 
   const { currentProgramSceneName: sceneName } = await recorderRequest(recorder, "GetCurrentProgramScene");
-  for (const [inputName, pid] of wanted) {
+  for (const [inputName, process] of wanted) {
+    capturedApps.set(process.pid, { name: process.appName, exe: process.appExe });
     if (existing.has(inputName)) {
       continue;
     }
@@ -510,47 +506,32 @@ async function syncOtherApps(recorder, options) {
       sceneName,
       inputName,
       inputKind: PROCESS_AUDIO_INPUT_KIND,
-      inputSettings: { pid },
+      inputSettings: { pid: process.pid },
     });
-    const { otherApps } = routeAudioTracks(planAudioTracks(appliedOptions.clipAudioTracks));
-    await recorderRequest(recorder, "SetInputAudioTracks", { inputName, inputAudioTracks: otherApps });
+    await recorderRequest(recorder, "SetInputAudioTracks", { inputName, inputAudioTracks: toAudioTrackMap() });
   }
 }
 
 function runOtherAppsSync() {
   const main = recorders.get("main");
-  if (!main?.socket || main.syncingOtherApps || latestState.status !== "ready") {
+  if (!main?.socket || latestState.status !== "ready") {
+    return;
+  }
+  if (main.syncingOtherApps) {
+    main.otherAppsSyncQueued = true;
     return;
   }
 
   main.syncingOtherApps = true;
-  syncOtherApps(main, appliedOptions)
-    .catch((error) => console.error("ClipX: Failed to update the other apps track:", error))
+  main.otherAppsSyncQueued = false;
+  syncAppCaptures(main)
+    .catch((error) => console.error("ClipX: Failed to update the app captures:", error))
     .finally(() => {
       main.syncingOtherApps = false;
+      if (main.otherAppsSyncQueued) {
+        runOtherAppsSync();
+      }
     });
-}
-
-async function applyMix(recorder, audio) {
-  const routing = routeAudioTracks(audio, getGameTrackExe());
-  await recorderRequest(recorder, "SetInputAudioTracks", { inputName: DESKTOP_AUDIO_INPUT_NAME, inputAudioTracks: routing.desktop });
-  for (const track of audio.tracks) {
-    const inputName = track.kind === "mic" ? MIC_INPUT_NAME : `ClipX Track ${track.index}`;
-    const volume = Math.min(Math.max(Number(track.volume ?? 100), 0), 100);
-    await recorderRequest(recorder, "SetInputVolume", { inputName, inputVolumeMul: volume / 100 });
-    if (track.kind !== "mic") {
-      await recorderRequest(recorder, "SetInputAudioTracks", { inputName, inputAudioTracks: routing.apps[track.index] });
-    }
-  }
-  if (!routing.otherApps) {
-    return;
-  }
-  const { inputs } = await recorderRequest(recorder, "GetInputList");
-  for (const { inputName } of inputs) {
-    if (inputName.startsWith(OTHER_APP_INPUT_PREFIX)) {
-      await recorderRequest(recorder, "SetInputAudioTracks", { inputName, inputAudioTracks: routing.otherApps }).catch(() => {});
-    }
-  }
 }
 
 async function setupRecorder(recorder, options) {
@@ -642,10 +623,14 @@ async function launchRecorders(options, signal) {
   console.info("ClipX: Starting clipping:", {
     encoder,
     seconds: options.clipSeconds,
-    audioTracks: options.clipAudioTracks.map((track) => track.kind),
+    mic: options.clipMic,
+    appTracks: options.clipAppTracks,
     recorders: plan.map((recorder) => `${recorder.key} ${recorder.canvas.width}x${recorder.canvas.height} -> ${recorder.output.width}x${recorder.output.height} ${recorder.fps} fps ${recorder.bitrate} kbps`),
   });
 
+  capturedApps.clear();
+  savedAppAudio.clear();
+  await removeAppAudioDumps();
   for (const recorderPlan of plan) {
     recorders.set(recorderPlan.key, {
       key: recorderPlan.key,
@@ -670,7 +655,7 @@ async function launchRecorders(options, signal) {
   console.info("ClipX: Clipping is ready.");
   emitClippingState({ status: "ready" });
   void checkClipsDrive(options.clipsFolder);
-  if (planAudioTracks(options.clipAudioTracks).otherAppsTrack) {
+  if (options.clipAppTracks) {
     runOtherAppsSync();
     otherAppsTimer = setInterval(runOtherAppsSync, OTHER_APPS_SYNC_INTERVAL_MS);
   }
@@ -807,13 +792,80 @@ async function moveAudioToScreen(clipsFolder, primaryPath, screenFile) {
   }
 }
 
-function prepareClipTracks(primaryPath) {
-  if ((getClipGroup(primaryPath)?.files.length ?? 0) > 1) {
+function toPathKey(filePath) {
+  return path.normalize(String(filePath || "")).toLowerCase();
+}
+
+function waitForAppAudio(savedPath) {
+  const key = toPathKey(savedPath);
+  const saved = savedAppAudio.get(key);
+  if (typeof saved === "string") {
+    savedAppAudio.delete(key);
+    return Promise.resolve(saved);
+  }
+
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      savedAppAudio.delete(key);
+      resolve(null);
+    }, APP_AUDIO_TIMEOUT_MS);
+    savedAppAudio.set(key, (dir) => {
+      clearTimeout(timer);
+      savedAppAudio.delete(key);
+      resolve(dir);
+    });
+  });
+}
+
+async function buildClipAppTracks(saved, appAudio, game, firstIndex) {
+  const started = Date.now();
+  const dumpDir = await appAudio.dir;
+  if (!dumpDir) {
+    console.warn("ClipX: OBS didn't save the app audio for this clip.");
+    return [];
+  }
+
+  const outputPath = saved.savedPath.replace(/\.mp4$/i, ".tracks.mp4");
+  try {
+    const tracks = await buildAppTracks({
+      clipPath: saved.savedPath,
+      dumpDir,
+      clipEndFrame: appAudio.endFrame,
+      apps: capturedApps,
+      game,
+      firstIndex,
+      outputPath,
+    });
+    if (tracks.length) {
+      await fs.promises.rm(saved.savedPath, { force: true });
+      saved.savedPath = outputPath;
+      console.info(`ClipX: Added ${tracks.length} app tracks in ${Date.now() - started} ms.`);
+    }
+    return tracks;
+  } catch (error) {
+    console.error("ClipX: Failed to add the app tracks:", error);
+    await fs.promises.rm(outputPath, { force: true }).catch(() => {});
+    return [];
+  } finally {
+    await fs.promises.rm(dumpDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function removeAppAudioDumps() {
+  const tempDir = app.getPath("temp");
+  const entries = await fs.promises.readdir(tempDir).catch(() => []);
+  await Promise.all(entries
+    .filter((name) => name.startsWith(APP_AUDIO_DIR_PREFIX))
+    .map((name) => fs.promises.rm(path.join(tempDir, name), { recursive: true, force: true }).catch(() => {})));
+}
+
+function prepareClipTracks(primaryPath, hasAppTracks) {
+  if (hasAppTracks || (getClipGroup(primaryPath)?.files.length ?? 0) > 1) {
     extractClipTracks(primaryPath, { background: true }).catch((error) => console.error("ClipX: Failed to extract the clip's audio tracks:", error));
   }
 }
 
-async function finalizeClip(createdAt, savedFiles, options, duplicate, { game, sessionId }) {
+async function finalizeClip(createdAt, savedFiles, options, duplicate, { game, sessionId }, audioTracks = null) {
   const replaysDir = path.join(options.clipsFolder, REPLAYS_DIR_NAME);
   const folderName = await getUniqueDir(replaysDir, getClipName(createdAt, game?.name));
   const clipDir = path.join(replaysDir, folderName);
@@ -841,7 +893,7 @@ async function finalizeClip(createdAt, savedFiles, options, duplicate, { game, s
     primary: {
       follows,
       screen: follows ? null : describeScreen(fixedScreenId ?? primary.recorder.screenId),
-      audioTracks: getAudioTrackNames(planAudioTracks(options.clipAudioTracks)),
+      audioTracks: audioTracks || getAudioTrackNames({ mic: options.clipMic }),
     },
     secondaries,
   });
@@ -860,9 +912,9 @@ async function finalizeClip(createdAt, savedFiles, options, duplicate, { game, s
   const copyIndex = duplicate?.keep === "screen" ? secondaries.findIndex((saved) => saved.recorder.screenId === duplicate.screenId) : -1;
   const primaryPath = path.join(clipDir, manifest.files[0].file);
   if (copyIndex !== -1) {
-    void moveAudioToScreen(options.clipsFolder, primaryPath, manifest.files[copyIndex + 1].file).then(() => prepareClipTracks(primaryPath));
+    void moveAudioToScreen(options.clipsFolder, primaryPath, manifest.files[copyIndex + 1].file).then(() => prepareClipTracks(primaryPath, Boolean(audioTracks)));
   } else {
-    prepareClipTracks(primaryPath);
+    prepareClipTracks(primaryPath, Boolean(audioTracks));
   }
 
   return manifest;
@@ -895,6 +947,11 @@ async function writeClip(options) {
     const follows = recorders.get("main").plan.screenId === null && skippedScreenId === null;
     const files = active.map((recorder) => ({ role: recorder.key === "main" ? "primary" : "secondary", follows }));
     const notifySaved = () => notify("saved", "Clip saved", describeClip({ game: clipGame.game, seconds: options.clipSeconds, files }));
+    if (options.clipAppTracks) {
+      await recorderRequest(recorders.get("main"), "CallVendorRequest", { vendorName: OBS_PLUGIN_NAME, requestType: "SnapshotAudio", requestData: {} })
+        .catch((error) => console.warn("ClipX: Couldn't snapshot the app audio:", error));
+    }
+    const endFrame = Number((process.hrtime.bigint() * BigInt(APP_SAMPLE_RATE)) / 1000000000n);
     const results = await Promise.allSettled(active.map((recorder) => waitForSave(recorder, recorder.key === "main" ? notifySaved : null)));
     const savedFiles = results
       .map((result, index) => (result.status === "fulfilled" ? { recorder: active[index], savedPath: result.value } : null))
@@ -904,7 +961,32 @@ async function writeClip(options) {
       throw results[active.findIndex((recorder) => recorder.key === "main")].reason;
     }
 
-    const manifest = await finalizeClip(createdAt, savedFiles, options, duplicate, clipGame);
+    const mainSaved = savedFiles.find(({ recorder }) => recorder.key === "main");
+    const appAudio = options.clipAppTracks ? { dir: waitForAppAudio(mainSaved.savedPath), endFrame } : null;
+    const finishing = finishClip(createdAt, savedFiles, results, active, options, duplicate, clipGame, appAudio);
+    finishingClips.add(finishing);
+    void finishing.finally(() => finishingClips.delete(finishing));
+  } catch (error) {
+    console.error("ClipX: Failed to save clip:", error);
+    notify("failed", "Clip failed", error?.message || "The clip could not be saved.");
+    void checkClipsDrive(options.clipsFolder);
+  }
+}
+
+async function finishClip(createdAt, savedFiles, results, active, options, duplicate, clipGame, appAudio) {
+  const pending = appAudio
+    ? { id: crypto.randomUUID(), pending: true, createdAt: createdAt.toISOString(), gameName: clipGame.game?.name || null, sessionId: clipGame.sessionId || null, clipsFolder: options.clipsFolder }
+    : null;
+  if (pending) {
+    pendingClips.unshift(pending);
+    emitClippingState(latestState);
+  }
+
+  try {
+    const mainSaved = savedFiles.find(({ recorder }) => recorder.key === "main");
+    const keptTracks = getAudioTrackNames({ mic: options.clipMic }).filter((track) => track.kind !== "desktop");
+    const appTracks = appAudio ? await buildClipAppTracks(mainSaved, appAudio, clipGame.game, keptTracks.length + 1) : [];
+    const manifest = await finalizeClip(createdAt, savedFiles, options, duplicate, clipGame, appTracks.length ? [...keptTracks, ...appTracks] : null);
     console.info(`ClipX: Saved a clip in ${Date.now() - createdAt.getTime()} ms (${describeClip(manifest)}, ${savedFiles.length}/${results.length} files).`);
     const failedCount = results.length - savedFiles.length;
     results.forEach((result, index) => {
@@ -919,6 +1001,11 @@ async function writeClip(options) {
   } catch (error) {
     console.error("ClipX: Failed to save clip:", error);
     notify("failed", "Clip failed", error?.message || "The clip could not be saved.");
+  } finally {
+    if (pending) {
+      pendingClips.splice(pendingClips.indexOf(pending), 1);
+      emitClippingState(latestState);
+    }
   }
   void checkClipsDrive(options.clipsFolder);
 }
@@ -949,25 +1036,10 @@ function registerHotkey(accelerator) {
 
 async function onGameChange() {
   emitClippingState(latestState);
-
-  const main = recorders.get("main");
-  const gameTrack = planAudioTracks(appliedOptions?.clipAudioTracks).tracks.find((track) => track.kind === "game");
-  if (!main?.socket || !gameTrack) {
-    return;
-  }
-
-  await recorderRequest(main, "SetInputSettings", {
-    inputName: `ClipX Track ${gameTrack.index}`,
-    inputSettings: { window: toWindowMatch(getGameTrackExe()), priority: 2 },
-  }).catch((error) => console.error("ClipX: Failed to point the game track at the new game:", error));
-  await applyMix(main, planAudioTracks(appliedOptions.clipAudioTracks))
-    .catch((error) => console.error("ClipX: Failed to update the full mix for the new game:", error));
-  runOtherAppsSync();
 }
 
 function syncGameDetection(options) {
-  const hasGameTrack = planAudioTracks(options.clipAudioTracks).tracks.some((track) => track.kind === "game");
-  if (options.enabled && (options.clipDetectGame || hasGameTrack)) {
+  if (options.enabled && options.clipDetectGame) {
     startGameDetection({ onChange: () => void onGameChange() });
   } else {
     stopGameDetection();
@@ -1021,7 +1093,8 @@ function getLaunchKey(options) {
     options.clipSecondaryHeight,
     options.clipSecondaryFps,
     options.clipSecondaryBitrate,
-    options.clipAudioTracks.map((track) => [track.kind, track.exe || null]),
+    options.clipMic,
+    options.clipAppTracks,
   ]);
 }
 
@@ -1035,7 +1108,10 @@ async function applyOptions(next) {
   syncGameDetection(next);
 
   if (!recorders.size || getLaunchKey(next) !== getLaunchKey(previous)) {
-    await savingClip;
+    while (savingClip || finishingClips.size) {
+      await savingClip?.catch(() => {});
+      await Promise.allSettled([...finishingClips]);
+    }
     if (appliedOptions !== next) {
       return;
     }
@@ -1054,8 +1130,6 @@ async function applyOptions(next) {
       }
       throw error;
     }
-  } else {
-    await applyMix(recorders.get("main"), planAudioTracks(next.clipAudioTracks));
   }
 }
 
@@ -1106,16 +1180,6 @@ export function stopClipping() {
   emitClippingState({ status: "off" });
 }
 
-export async function listAudioApps() {
-  const main = recorders.get("main");
-  if (!main?.socket || latestState.status !== "ready") {
-    return null;
-  }
-
-  const apps = await listWindowApps(main);
-  return [...apps.values()].sort((a, b) => a.exe.localeCompare(b.exe));
-}
-
 export async function getAppIcon(exe) {
   const exeName = path.basename(exe);
   if (!exeName) {
@@ -1140,21 +1204,6 @@ export async function getAppIcon(exe) {
   await fs.promises.mkdir(path.dirname(iconPath), { recursive: true });
   await fs.promises.writeFile(iconPath, icon.toPNG());
   return icon.toDataURL();
-}
-
-async function listWindowApps(recorder) {
-  const { propertyItems } = await recorderRequest(recorder, "GetInputPropertiesListPropertyItems", {
-    inputName: APP_LIST_INPUT_NAME,
-    propertyName: "window",
-  });
-  const apps = new Map();
-  for (const item of propertyItems) {
-    const exe = item.itemValue.split(":").pop();
-    if (exe && !apps.has(exe.toLowerCase())) {
-      apps.set(exe.toLowerCase(), { exe, title: item.itemName.replace(/^\[[^\]]*\]:\s*/, "") });
-    }
-  }
-  return apps;
 }
 
 export async function setDetectedGame(game) {

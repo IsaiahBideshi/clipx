@@ -11,10 +11,9 @@ import {
   getFollowScreens,
   numberScreens,
   pickFollowScreen,
-  pickOtherAudioProcesses,
-  planAudioTracks,
+  getRecTracks,
+  pickAudioProcesses,
   planRecorders,
-  routeAudioTracks,
   toAudioTrackMap,
   toOutputSize,
 } from "../electron/utils/recordingPlan.js";
@@ -119,66 +118,21 @@ test("estimates load from resolution and fps", () => {
   assert.equal(estimateLoad(planRecorders(screens, { clipPrimaryHeight: 2160, clipSecondaryHeight: 1440, clipSecondaryFps: 60 })), "Heavy");
 });
 
-test("lays out audio tracks after the full mix", () => {
-  const plan = planAudioTracks([{ kind: "game" }, { kind: "mic" }, { kind: "app", exe: "Discord.exe" }]);
-  assert.deepEqual(plan.tracks.map((track) => track.index), [2, 3, 4]);
-  assert.equal(plan.recTracks, 0b11111);
-  assert.equal(plan.micTrack, 3);
-  assert.equal(plan.otherAppsTrack, 5);
-  assert.equal(plan.desktopTrack, null);
-  assert.equal(planAudioTracks(Array.from({ length: 8 }, () => ({ kind: "app" }))).tracks.length, 4);
-  assert.equal(planAudioTracks(Array.from({ length: 8 }, () => ({ kind: "app" }))).otherAppsTrack, 6);
-  assert.deepEqual(toAudioTrackMap(1, 3), { 1: true, 2: false, 3: true, 4: false, 5: false, 6: false });
+test("records the full mix, plus the mic and desktop audio apart when the mic is on", () => {
+  assert.equal(getRecTracks(false), 0b1);
+  assert.equal(getRecTracks(true), 0b111);
+  assert.deepEqual(toAudioTrackMap(1, 2), { 1: true, 2: true, 3: false, 4: false, 5: false, 6: false });
 });
 
-test("builds the full mix from the app tracks once an app is turned down", () => {
-  assert.equal(planAudioTracks([{ kind: "app", exe: "Spotify.exe" }]).mixFromTracks, false);
-  assert.equal(planAudioTracks([{ kind: "app", exe: "Spotify.exe", volume: 100 }]).mixFromTracks, false);
-  assert.equal(planAudioTracks([{ kind: "mic", volume: 20 }]).mixFromTracks, false);
-  assert.equal(planAudioTracks([{ kind: "mic" }, { kind: "app", exe: "Spotify.exe", volume: 0 }]).mixFromTracks, true);
+test("keeps the mic on for people who had a mic track", () => {
+  assert.equal(getRecordingOptions({}).clipMic, false);
+  assert.equal(getRecordingOptions({}).clipAppTracks, true);
+  assert.equal(getRecordingOptions({ clipAppTracks: false }).clipAppTracks, false);
+  assert.equal(getRecordingOptions({ clipAudioTracks: [{ kind: "game" }, { kind: "mic" }] }).clipMic, true);
+  assert.equal(getRecordingOptions({ clipAudioTracks: [{ kind: "mic" }], clipMic: false }).clipMic, false);
 });
 
-test("routes track 1 to desktop audio until an app is turned down", () => {
-  const full = routeAudioTracks(planAudioTracks([{ kind: "mic" }, { kind: "app", exe: "Spotify.exe" }]));
-  assert.deepEqual(full.desktop, toAudioTrackMap(1));
-  assert.deepEqual(full.apps, { 3: toAudioTrackMap(3) });
-  assert.deepEqual(full.otherApps, toAudioTrackMap(4));
-
-  const down = routeAudioTracks(planAudioTracks([{ kind: "mic" }, { kind: "app", exe: "Spotify.exe", volume: 0 }]));
-  assert.deepEqual(down.desktop, toAudioTrackMap());
-  assert.deepEqual(down.apps, { 3: toAudioTrackMap(1, 3) });
-  assert.deepEqual(down.otherApps, toAudioTrackMap(1, 4));
-
-  const micOnly = routeAudioTracks(planAudioTracks([{ kind: "mic", volume: 0 }]));
-  assert.deepEqual(micOnly.desktop, toAudioTrackMap(1, 3));
-  assert.equal(micOnly.otherApps, null);
-});
-
-test("sends a program captured by two tracks to track 1 once", () => {
-  const audio = planAudioTracks([{ kind: "game" }, { kind: "app", exe: "Game.exe", volume: 50 }, { kind: "app", exe: "Spotify.exe" }]);
-  assert.deepEqual(routeAudioTracks(audio, "game.exe").apps, {
-    2: toAudioTrackMap(1, 2),
-    3: toAudioTrackMap(3),
-    4: toAudioTrackMap(1, 4),
-  });
-  assert.deepEqual(routeAudioTracks(audio, "Other.exe").apps[3], toAudioTrackMap(1, 3));
-});
-
-test("records only the full mix when no tracks are added", () => {
-  const plan = planAudioTracks([]);
-  assert.equal(plan.recTracks, 1);
-  assert.equal(plan.desktopTrack, null);
-  assert.equal(plan.otherAppsTrack, null);
-});
-
-test("gives desktop audio its own track when only the mic is separated", () => {
-  const plan = planAudioTracks([{ kind: "mic" }]);
-  assert.equal(plan.recTracks, 0b111);
-  assert.equal(plan.desktopTrack, 3);
-  assert.equal(plan.otherAppsTrack, null);
-});
-
-test("picks the processes playing sound that no other track already captures", () => {
+test("captures each process playing sound once, named after its app", () => {
   const processes = [
     { pid: 1, parentPid: 0, exeName: "explorer.exe" },
     { pid: 2, parentPid: 1, exeName: "Discord.exe" },
@@ -187,21 +141,19 @@ test("picks the processes playing sound that no other track already captures", (
     { pid: 5, parentPid: 4, exeName: "chrome.exe" },
     { pid: 6, parentPid: 1, exeName: "steam.exe" },
     { pid: 7, parentPid: 6, exeName: "game.exe" },
-    { pid: 8, parentPid: 2, exeName: "opened-from-discord.exe" },
     { pid: 9, parentPid: 10, exeName: "WhatsApp.Root.exe" },
     { pid: 10, parentPid: 0, exeName: "svchost.exe" },
     { pid: 11, parentPid: 9, exeName: "msedgewebview2.exe" },
     { pid: 12, parentPid: 11, exeName: "msedgewebview2.exe" },
     { pid: 13, parentPid: 0, exeName: "obs64.exe" },
   ];
-  const pick = (sessionPids, trackedExes) => pickOtherAudioProcesses(sessionPids, trackedExes, processes).map((process) => process.pid);
+  const pick = (sessionPids) => pickAudioProcesses(sessionPids, processes).map((process) => [process.pid, process.appName, process.appExe]);
 
-  assert.deepEqual(pick([3, 5, 12, 13, 99], ["discord.exe"]), [5, 12]);
-  assert.deepEqual(pick([4, 5], []), [5]);
-  assert.deepEqual(pick([6, 7], ["GAME.exe"]), []);
-  assert.deepEqual(pick([6, 8], ["Discord.exe"]), [6]);
-  assert.deepEqual(pick([1, 10, 6], []), [6]);
-  assert.deepEqual(pick([6, 6], [""]), [6]);
+  assert.deepEqual(pick([3, 5, 12, 13, 99]), [[3, "Discord", "Discord.exe"], [5, "chrome", "chrome.exe"], [12, "WhatsApp", "WhatsApp.Root.exe"]]);
+  assert.deepEqual(pick([4, 5]), [[5, "chrome", "chrome.exe"]]);
+  assert.deepEqual(pick([6, 7]), [[7, "game", "game.exe"]]);
+  assert.deepEqual(pick([1, 10, 6]), [[6, "steam", "steam.exe"]]);
+  assert.deepEqual(pick([6, 6]), [[6, "steam", "steam.exe"]]);
 });
 
 test("survives a loop in the process parents", () => {
@@ -209,8 +161,8 @@ test("survives a loop in the process parents", () => {
     { pid: 1, parentPid: 2, exeName: "a.exe" },
     { pid: 2, parentPid: 1, exeName: "b.exe" },
   ];
-  assert.deepEqual(pickOtherAudioProcesses([1], ["b.exe"], processes), []);
-  assert.deepEqual(pickOtherAudioProcesses([1], [], processes), [processes[0]]);
+  assert.deepEqual(pickAudioProcesses([1], processes).map((process) => process.pid), [1]);
+  assert.deepEqual(pickAudioProcesses([1, 2], processes), []);
 });
 
 test("matches an OBS monitor by its desktop position", () => {

@@ -15,7 +15,6 @@ import Select from "@mui/material/Select";
 import Slider from "@mui/material/Slider";
 import TextField from "@mui/material/TextField";
 import CloseIcon from "@mui/icons-material/Close";
-import RefreshIcon from "@mui/icons-material/Refresh";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 
 import { getOptions } from "./Settings.jsx";
@@ -24,7 +23,6 @@ import { toAccelerator } from "../lib/hotkeys.js";
 import { getClippingStatusLabel, useClippingState } from "../lib/clippingState.js";
 import TrackIcon from "../components/TrackIcon.jsx";
 import {
-  MAX_AUDIO_TRACKS,
   MAX_BITRATE_MBPS,
   MAX_CLIP_SECONDS,
   MIN_BITRATE_MBPS,
@@ -47,17 +45,6 @@ function formatHeight(height) {
   return height === 2160 ? "4K" : `${height}p`;
 }
 
-function getTrackLabel(track, gameName) {
-  if (track.kind === "mic") return "Microphone";
-  if (track.kind === "game") return gameName || "Game";
-  return track.name || String(track.exe).replace(/\.exe$/i, "");
-}
-
-function getTrackDetail(track) {
-  if (track.kind === "mic") return "Default microphone";
-  if (track.kind === "game") return "Follows the detected game";
-  return track.exe;
-}
 
 function toGameOption(game) {
   const imageId = game?.cover?.image_id;
@@ -216,8 +203,6 @@ function ScreenMap({ screens, getRole, isOn, canPickPrimary, onToggle, onPick })
 export default function Recording() {
   const [options, setOptions] = useState();
   const [capturingHotkey, setCapturingHotkey] = useState(false);
-  const [audioApps, setAudioApps] = useState(null);
-  const [selectedApp, setSelectedApp] = useState("");
   const [changingGame, setChangingGame] = useState(false);
   const [assignments, setAssignments] = useState([]);
   const [runningApps, setRunningApps] = useState(null);
@@ -233,7 +218,6 @@ export default function Recording() {
   const enabledIds = new Set(getEnabledScreens(screens, recording.clipDisabledScreens).map((screen) => screen.id));
   const follows = plan[0]?.screenId === null;
   const isRecording = clippingState?.status === "ready";
-  const tracks = recording.clipAudioTracks;
   const multipleScreens = screens.length > 1;
   const detected = clippingState?.game || null;
   const gameName = detected?.game?.name || detected?.name;
@@ -267,14 +251,6 @@ export default function Recording() {
       console.error("Failed to save options:", err);
     });
   }, [options]);
-
-  useEffect(() => {
-    if (!isRecording || typeof window.clipx?.listAudioApps !== "function") {
-      setAudioApps(null);
-      return;
-    }
-    refreshAudioApps();
-  }, [isRecording, clippingState?.recorderCount]);
 
   useEffect(() => {
     window.clipx?.listGameAssignments?.()
@@ -314,15 +290,6 @@ export default function Recording() {
     }
   }
 
-  function refreshAudioApps() {
-    window.clipx.listAudioApps()
-      .then((apps) => setAudioApps(apps))
-      .catch((err) => {
-        console.error("Failed to list audio apps:", err);
-        setAudioApps(null);
-      });
-  }
-
   function getRole(screen) {
     const roams = follows && enabledIds.size === 1;
     if (!enabledIds.has(screen.id) && !roams) return "Off";
@@ -355,21 +322,6 @@ export default function Recording() {
     }
   }
 
-  function addTrack(track) {
-    if (tracks.length >= MAX_AUDIO_TRACKS) {
-      return;
-    }
-    updateOption("clipAudioTracks", [...tracks, { id: crypto.randomUUID(), volume: 100, ...track }]);
-  }
-
-  function updateTrack(id, patch) {
-    updateOption("clipAudioTracks", tracks.map((track) => (track.id === id ? { ...track, ...patch } : track)));
-  }
-
-  function removeTrack(id) {
-    updateOption("clipAudioTracks", tracks.filter((track) => track.id !== id));
-  }
-
   async function pickGame(game) {
     if (!game?.id || typeof window.clipx?.setDetectedGame !== "function") {
       return;
@@ -387,11 +339,6 @@ export default function Recording() {
       </div>
     );
   }
-
-  const hasMic = tracks.some((track) => track.kind === "mic");
-  const hasGame = tracks.some((track) => track.kind === "game");
-  const tracksFull = tracks.length >= MAX_AUDIO_TRACKS;
-  const availableApps = (audioApps || []).filter((app) => !tracks.some((track) => track.exe?.toLowerCase() === app.exe.toLowerCase()));
 
   return (
     <div className="settings-container settings-page recording-page">
@@ -514,75 +461,16 @@ export default function Recording() {
         </section>
 
         <section className="settings-card recording-card--wide">
-          <div className="recording-card-header">
-            <h4>Audio tracks</h4>
-            <span className="card-copy">{tracks.length} of {MAX_AUDIO_TRACKS} extra tracks used</span>
-          </div>
-          <div className="audio-track audio-track--fixed">
-            <span className="audio-track-index">1</span>
-            <TrackIcon kind="mix" />
-            <div>
-              <p className="audio-track-name">Full mix</p>
-              <p className="audio-track-detail">All audio</p>
-            </div>
-            <span className="audio-track-detail">Always on</span>
-          </div>
-          {tracks.map((track, index) => (
-            <div className="audio-track" key={track.id || index}>
-              <span className="audio-track-index">{index + 2}</span>
-              <TrackIcon kind={track.kind} exe={track.exe} gameImage={detected?.game?.image} />
-              <div>
-                <p className="audio-track-name">{getTrackLabel(track, gameName)}</p>
-                <p className="audio-track-detail">{getTrackDetail(track)}</p>
-              </div>
-              <Slider
-                size="small"
-                aria-label={`${getTrackLabel(track, gameName)} volume`}
-                defaultValue={track.volume ?? 100}
-                onChangeCommitted={(_event, value) => updateTrack(track.id, { volume: value })}
-              />
-              <IconButton size="small" aria-label={`Remove ${getTrackLabel(track, gameName)} track`} onClick={() => removeTrack(track.id)}>
-                <CloseIcon fontSize="small" />
-              </IconButton>
-            </div>
-          ))}
-          <div className="recording-row">
-            <Button size="small" variant="outlined" disabled={hasMic || tracksFull} onClick={() => addTrack({ kind: "mic" })}>
-              Add microphone
-            </Button>
-            <Button size="small" variant="outlined" disabled={hasGame || tracksFull} onClick={() => addTrack({ kind: "game" })}>
-              Add game
-            </Button>
-            {audioApps ? (
-              <>
-                <FormControl size="small" sx={{ minWidth: 240 }}>
-                  <InputLabel id="audio-app-label">App</InputLabel>
-                  <Select labelId="audio-app-label" label="App" value={selectedApp} onChange={(event) => setSelectedApp(event.target.value)}>
-                    {availableApps.map((app) => (
-                      <MenuItem key={app.exe} value={app.exe}>
-                        <span className="app-option"><TrackIcon kind="app" exe={app.exe} />{app.exe} · {app.title}</span>
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  disabled={!selectedApp || tracksFull}
-                  onClick={() => {
-                    addTrack({ kind: "app", exe: selectedApp });
-                    setSelectedApp("");
-                  }}
-                >
-                  Add app track
-                </Button>
-                <IconButton size="small" aria-label="Refresh app list" onClick={refreshAudioApps}>
-                  <RefreshIcon fontSize="small" />
-                </IconButton>
-              </>
-            ) : (
-              <span className="card-copy">Turn on clipping to add tracks for apps like Discord or Spotify.</span>
-            )}
+          <h4>Audio</h4>
+          <div className="recording-checks">
+            <FormControlLabel
+              control={<Checkbox checked={recording.clipMic} onChange={(event) => updateOption("clipMic", event.target.checked)} />}
+              label="Record my microphone"
+            />
+            <FormControlLabel
+              control={<Checkbox checked={recording.clipAppTracks} onChange={(event) => updateOption("clipAppTracks", event.target.checked)} />}
+              label="Give each app that makes sound its own audio track"
+            />
           </div>
         </section>
 

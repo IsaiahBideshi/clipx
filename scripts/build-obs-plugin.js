@@ -11,9 +11,10 @@ import { OBS_PLUGIN_SOURCE_DIR, getObsPluginStamp } from "./obsPluginStamp.js";
 const MSYS2_BIN = "C:\\msys64\\ucrt64\\bin";
 const headersDir = path.join(os.tmpdir(), "clipx-obs-headers", OBS_VERSION);
 const libobsDir = path.join(headersDir, "libobs");
+const frontendDir = path.join(headersDir, "frontend", "api");
 
 async function downloadHeaders() {
-  if (fs.existsSync(path.join(libobsDir, "obs-module.h"))) {
+  if (fs.existsSync(path.join(libobsDir, "obs-module.h")) && fs.existsSync(path.join(frontendDir, "obs-frontend-api.h"))) {
     return;
   }
 
@@ -29,10 +30,9 @@ async function downloadHeaders() {
   fs.mkdirSync(extractDir, { recursive: true });
   await pipeline(Readable.fromWeb(response.body), fs.createWriteStream(archive));
   const tar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
-  execFileSync(tar, ["-xzf", archive, "-C", extractDir, `obs-studio-${OBS_VERSION}/libobs`]);
+  execFileSync(tar, ["-xzf", archive, "-C", extractDir, `obs-studio-${OBS_VERSION}/libobs`, `obs-studio-${OBS_VERSION}/frontend/api`]);
   fs.rmSync(headersDir, { recursive: true, force: true });
-  fs.mkdirSync(headersDir, { recursive: true });
-  fs.renameSync(path.join(extractDir, `obs-studio-${OBS_VERSION}`, "libobs"), libobsDir);
+  fs.renameSync(path.join(extractDir, `obs-studio-${OBS_VERSION}`), headersDir);
   fs.rmSync(extractDir, { recursive: true, force: true });
 }
 
@@ -51,14 +51,17 @@ function run(command, args) {
 await downloadHeaders();
 fs.writeFileSync(path.join(headersDir, "obsconfig.h"), "#pragma once\n#define OBS_RELEASE_CANDIDATE 0\n#define OBS_BETA 0\n");
 
-const importLib = path.join(headersDir, "libobs.dll.a");
-run("dlltool", ["-d", path.join(OBS_PLUGIN_SOURCE_DIR, "obs.def"), "-l", importLib]);
+const importLibs = ["obs", "obs-frontend-api"].map((name) => {
+  const importLib = path.join(headersDir, `${name}.dll.a`);
+  run("dlltool", ["-d", path.join(OBS_PLUGIN_SOURCE_DIR, `${name}.def`), "-l", importLib]);
+  return importLib;
+});
 run("gcc", [
   "-std=gnu11", "-O2", "-Wall", "-shared", "-s", "-static-libgcc",
-  `-I${libobsDir}`, `-I${headersDir}`,
+  `-I${libobsDir}`, `-I${frontendDir}`, `-I${headersDir}`,
   "-o", path.join(OBS_PLUGIN_DIR, `${OBS_PLUGIN_NAME}.dll`),
   path.join(OBS_PLUGIN_SOURCE_DIR, `${OBS_PLUGIN_NAME}.c`),
-  importLib, "-lole32", "-lmmdevapi",
+  ...importLibs, "-lole32", "-lmmdevapi",
 ]);
 fs.writeFileSync(path.join(OBS_PLUGIN_DIR, "build.json"), `${JSON.stringify(getObsPluginStamp(), null, 2)}\n`);
 console.log(`Built the OBS plugin for OBS ${OBS_VERSION}.`);

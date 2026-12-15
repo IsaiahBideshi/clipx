@@ -46,7 +46,7 @@ export default function AudioMixer({ tracks, levels, game, onChange }) {
             const label = getTrackLabel(track, game);
             return (
               <div className="audio-mixer-track" key={track.index}>
-                <TrackIcon kind={track.kind} exe={track.name} gameImage={game?.image} />
+                <TrackIcon kind={track.kind} exe={track.exe || track.name} gameImage={game?.image} />
                 <span className="audio-mixer-name" title={label}>{label}</span>
                 <IconButton
                   size="small"

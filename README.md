@@ -16,13 +16,13 @@ If something goes wrong, click **Export logs** in Settings and attach the zip it
 **Record**
 - Turn on clipping on the Recording page and press your hotkey to save the last few seconds. The hotkey works while you're in a game, even in fullscreen, but not while an app running as administrator is focused, unless you turn on **Run as administrator** in Settings.
 - Record all your screens at once, with the main recording following your mouse or the app you're using.
-- Put your mic, your game and apps like Discord on their own audio tracks.
+- Every app that makes sound during a clip gets its own audio track, and so does your mic if you record it.
 - ClipX detects the game you're playing and names the clip after it. For apps it doesn't recognize, pick the game yourself.
 - A notification with a sound shows as soon as you press the clip hotkey. If the clip then fails to save, a red notification tells you. Games in exclusive fullscreen hide the notification, but you still hear the sound.
 
 **Edit**
 - Trim clips and save them to your PC.
-- Change the volume of each audio track.
+- Turn each app's audio and your mic up, down or off.
 - Clips of several screens show as one card. Switch between screens in the editor and save or upload any of them.
 
 **Share**
