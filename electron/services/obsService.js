@@ -11,6 +11,8 @@ import { promisify } from "util";
 import { getCachedThumbnailPath, getClipGroup, markIndexedClipMissing, upsertIndexedClip } from "./clipIndexService.js";
 import { getCurrentGame, getGameForClip, setGameForCurrentExe, startGameDetection, stopGameDetection } from "./gameDetectionService.js";
 import { findProcessPath, getForegroundWindow, listProcesses } from "../utils/foregroundWindow.js";
+import { listAudioSessionPids } from "../utils/audioSessions.js";
+import { PROCESS_AUDIO_INPUT_KIND, installObsPlugin } from "../utils/obsPlugin.js";
 import { isHotkeyDown, parseAccelerator } from "../utils/accelerator.js";
 import { isKeyDown } from "../utils/keyState.js";
 import {
@@ -31,7 +33,7 @@ import {
   getRecordingOptions,
   numberScreens,
   pickFollowScreen,
-  pickOtherAudioApps,
+  pickOtherAudioProcesses,
   planAudioTracks,
   planRecorders,
   routeAudioTracks,
@@ -52,7 +54,7 @@ const DESKTOP_AUDIO_INPUT_NAME = "ClipX Desktop Audio";
 const MIC_INPUT_NAME = "ClipX Microphone";
 const APP_LIST_INPUT_NAME = "ClipX App List";
 const OTHER_APP_INPUT_PREFIX = "ClipX Other App ";
-const OTHER_APPS_SYNC_INTERVAL_MS = 5000;
+const OTHER_APPS_SYNC_INTERVAL_MS = 1000;
 const CONNECT_TIMEOUT_MS = 30 * 1000;
 const CONNECT_RETRY_MS = 500;
 const SAVE_TIMEOUT_MS = 20 * 1000;
@@ -486,9 +488,9 @@ async function syncOtherApps(recorder, options) {
     return;
   }
 
-  const windowExes = [...(await listWindowApps(recorder)).values()].map((windowApp) => windowApp.exe);
   const trackedExes = audio.tracks.filter((track) => track.kind !== "mic").map((track) => (track.kind === "game" ? getGameTrackExe() : track.exe));
-  const wanted = new Set(pickOtherAudioApps(windowExes, trackedExes, listProcesses()).map((exe) => `${OTHER_APP_INPUT_PREFIX}${exe}`));
+  const picked = pickOtherAudioProcesses(listAudioSessionPids(), trackedExes, listProcesses());
+  const wanted = new Map(picked.map((process) => [`${OTHER_APP_INPUT_PREFIX}${process.exeName} ${process.pid}`, process.pid]));
 
   const { inputs } = await recorderRequest(recorder, "GetInputList");
   const existing = new Set(inputs.map((input) => input.inputName).filter((inputName) => inputName.startsWith(OTHER_APP_INPUT_PREFIX)));
@@ -499,17 +501,16 @@ async function syncOtherApps(recorder, options) {
   }
 
   const { currentProgramSceneName: sceneName } = await recorderRequest(recorder, "GetCurrentProgramScene");
-  for (const inputName of wanted) {
+  for (const [inputName, pid] of wanted) {
     if (existing.has(inputName)) {
       continue;
     }
 
-    const exe = inputName.slice(OTHER_APP_INPUT_PREFIX.length);
     await recorderRequest(recorder, "CreateInput", {
       sceneName,
       inputName,
-      inputKind: "wasapi_process_output_capture",
-      inputSettings: { window: toWindowMatch(exe), priority: 2 },
+      inputKind: PROCESS_AUDIO_INPUT_KIND,
+      inputSettings: { pid },
     });
     const { otherApps } = routeAudioTracks(planAudioTracks(appliedOptions.clipAudioTracks));
     await recorderRequest(recorder, "SetInputAudioTracks", { inputName, inputAudioTracks: otherApps });
@@ -1045,6 +1046,7 @@ async function applyOptions(next) {
 
     try {
       await ensureObsInstalled(controller.signal);
+      await installObsPlugin(getInstallRoot()).catch((error) => console.error("ClipX: Failed to install the OBS plugin:", error));
       await launchRecorders(next, controller.signal);
     } catch (error) {
       if (controller.signal.aborted) {

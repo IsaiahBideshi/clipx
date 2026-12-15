@@ -61,6 +61,7 @@ Without a `.env`, the app talks to the live API at `clipx.bideshi.tech`. To use 
 | `npm.cmd test` | Run the tests in `tests/` |
 | `npm.cmd run build` | Build the installer into `dist/` |
 | `npm.cmd run build:player` | Rebuild the share page player in `public/clip-player/` (committed) |
+| `npm.cmd run build:obs-plugin` | Rebuild the OBS plugin in `electron/obs-plugin/` (committed; needs MSYS2's UCRT64 gcc) |
 
 ## Tech stack
 

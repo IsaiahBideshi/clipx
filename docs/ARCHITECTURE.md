@@ -21,6 +21,8 @@ Supabase is the database and auth provider. Uploaded clips are stored in Azure B
 | `electron/ipc/` | IPC handlers, grouped by area |
 | `electron/services/` | Clip index, editing/uploads, OBS recording, game detection, notifications, updates, Google auth |
 | `electron/utils/` | Pure helpers (recording plan, audio mix, manifests, ffmpeg path, …) |
+| `electron/obs-plugin/` | Built OBS plugin DLL and the stamp of what it was built from (committed, see [OBS plugin](#obs-plugin)) |
+| `obs-plugin/` | The OBS plugin's C source |
 | `src/pages/`, `src/components/`, `src/lib/` | The renderer |
 | `src/sharePlayer.jsx` | Entry for the share page player bundle |
 | `api/index.js` | The single Vercel function; routes `/api/*` and `/clip/*` to `api-handlers/` |
@@ -82,6 +84,14 @@ In-app clipping lives in `electron/services/obsService.js`, with its settings on
 - OBS runs in Advanced output mode, with the encoder's CBR bitrate in the profile's `recordEncoder.json`. Simple mode has no bitrate setting for its quality presets, and its "Same as stream" quality only gives the replay buffer one audio track.
 - The replay buffer is `seconds + KEYFRAME_PADDING_SECONDS` (`obsConfig.js`), so files run a few seconds longer than the manifest's `seconds`.
 
+### OBS plugin
+
+`obs-plugin/clipx-process-audio.c` adds the `clipx_process_audio_capture` input: it captures one process ID and everything under it (Windows process loopback), with the ID in its `pid` setting. OBS's own app capture can only target a process that owns a visible top-level window, which misses processes like WhatsApp's WebView2 audio process.
+
+- It's plain C built with MSYS2's UCRT64 gcc by `npm.cmd run build:obs-plugin` (`scripts/build-obs-plugin.js`). The script downloads the libobs headers for `OBS_VERSION`, makes an import library for `obs.dll` from `obs-plugin/obs.def`, and writes `electron/obs-plugin/clipx-process-audio.dll` plus `build.json` (the OBS version and a hash of the source). A new libobs function the plugin calls has to be added to `obs.def`.
+- The DLL is committed, so releases don't build it. Rebuild and commit it after changing the source or bumping `OBS_VERSION`; `tests/obsPlugin.test.js` fails until `build.json` matches both.
+- Before launching OBS, `installObsPlugin` copies the DLL to `userData/obs/<version>/plugins/clipx-process-audio/`, which OBS 33's portable mode loads plugins from (`obs-plugins/64bit` is the old layout). Recorder roots link to that folder like the rest of the install. A copy that fails (e.g. OBS still holding the old DLL) is only logged.
+
 ### Recorders
 
 Each recording is its own OBS process:
@@ -121,11 +131,13 @@ Clip notifications are ClipX's own overlay, not Windows toasts (Focus Assist hid
 
 - Track 1 is always the full mix (desktop audio, plus the mic when a mic track exists), for normal playback. The exception is an app turned down on the Recording page (below).
 - With any tracks added, the rest split the sound so a mixer can raise, lower or mute each part by summing them instead of track 1: up to 4 sources (`planAudioTracks`), then a last track holding everything else.
-- That last track is `Desktop audio` when only the mic is separated, otherwise `Other apps`: one hidden process capture per other app with a window, re-synced every 5 s. The captures OBS restores from its scene are kept on start (moved to the current `Other apps` track) and left to the sync to prune; removing them there left `Other apps` silent until the next sync, so a custom mix of a clip from right after a restart had its first seconds missing. OBS has no "everything except these apps" capture, so sounds from apps without a window are only in track 1.
-- Each capture follows one window per exe name, so when two separate programs share an exe (e.g. two Electron apps), only one of them reaches `Other apps`.
-- OBS captures a process and all its children, so `pickOtherAudioApps` skips explorer.exe, any app with another windowed app under it (e.g. Steam running a game) and anything under a tracked app; otherwise the same sound would land on two tracks.
+- That last track is `Desktop audio` when only the mic is separated, otherwise `Other apps`: one [plugin](#obs-plugin) capture per process that owns an audio session (`listAudioSessionPids` in `electron/utils/audioSessions.js` reads them from every active output device), re-synced every second. Apps without a window are included. The captures OBS restores from its scene are kept on start (moved to the current `Other apps` track) and left to the sync to prune; removing them there left `Other apps` silent until the next sync, so a custom mix of a clip from right after a restart had its first seconds missing.
+- A process's first sound can start up to a second before its capture does, since its audio session only appears when it starts playing. Sessions stay until the process exits, so later sounds are complete.
+- Windows doesn't always count sub-processes as part of their parent's tree: capturing WhatsApp.Root.exe misses its WebView2 audio process, even though capturing a normal parent (e.g. `cmd.exe`) gets its children. So the captures target the processes that own the sessions, not the apps.
+- Each capture still includes the process's children, so `pickOtherAudioProcesses` skips any session owner with another session owner under it, anything above or under a tracked app (e.g. Steam running a game) and explorer.exe, svchost.exe and obs64.exe; otherwise the same sound would land on two tracks. An app whose own process and a sub-process both play sound only gets the sub-process.
+- The game and app tracks still use OBS's app capture by window, so an app like WhatsApp on its own track misses its WebView2 audio.
 - `clip.json` lists each track's `kind`.
-- The sliders on the Recording page apply while recording (`applyMix`). Desktop audio can't leave one app out, so while any app slider is below 100% (`mixFromTracks`) track 1 is built from the split tracks instead of desktop audio, and sounds from apps without a window drop out of it. When the game track and an app track capture the same exe, only the first goes to track 1, so a game change re-runs `applyMix`. Which source goes to which track is decided by `routeAudioTracks`.
+- The sliders on the Recording page apply while recording (`applyMix`). Desktop audio can't leave one app out, so while any app slider is below 100% (`mixFromTracks`) track 1 is built from the split tracks instead of desktop audio, and sounds no split track captures (system sounds, a skipped process) drop out of it. When the game track and an app track capture the same exe, only the first goes to track 1, so a game change re-runs `applyMix`. Which source goes to which track is decided by `routeAudioTracks`.
 - When mixing them with ffmpeg, `amix` divides by the number of inputs unless you pass `normalize=0`.
 
 ### Game detection

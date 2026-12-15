@@ -13,6 +13,7 @@ PowerShell here has execution-policy disabled, so `npm` fails; always use `npm.c
 - `npm.cmd test`: Node's built-in runner over `tests/**/*.test.js`.
 - `npm.cmd run build`: renderer + `dist/ClipX-Setup.exe` and `latest.yml`. `build:react` and `build:electron` are the two halves.
 - `npm.cmd run build:player`: rebuilds the share player into `public/clip-player/`.
+- `npm.cmd run build:obs-plugin`: rebuilds the OBS plugin into `electron/obs-plugin/`. Needs MSYS2's UCRT64 gcc (`C:\msys64\ucrt64\bin`).
 - `npm.cmd run rebuild:electron`: rebuilds `better-sqlite3` for Electron. Needed after a fresh `npm install`.
 - There's no lint: `eslint.config.js` exists but eslint isn't installed. Don't claim to have run it.
 
@@ -24,9 +25,10 @@ PowerShell here has execution-policy disabled, so `npm` fails; always use `npm.c
 - Secrets live in the gitignored `.env`. Never commit or echo their values, and never expose the Supabase service-role key to the renderer.
 - Tests go in `tests/`, not next to the source (electron-builder packages everything under `electron/`). They may only import modules that load in plain Node: no `electron` import, no Supabase client created when the module loads (e.g. `api-handlers/auth.js`), no top-level `import.meta.env`.
 - After changing `VideoPlayer.jsx`, `player.css` or `playerPrefs.js`, run `build:player` and commit `public/clip-player/`. Vercel has no build step and CI fails if it's stale.
+- After changing `obs-plugin/`, run `build:obs-plugin` and commit `electron/obs-plugin/`. Releases ship the committed DLL and `npm test` fails if it's stale.
 - Change these together:
   - the stream copy blob name in `electron/utils/streamCopy.js` and `api-handlers/clips/azure.js`;
-  - `OBS_VERSION` and `OBS_ZIP_SHA256` in `electron/utils/obsConfig.js` (check the new OBS for startup dialogs first).
+  - `OBS_VERSION` and `OBS_ZIP_SHA256` in `electron/utils/obsConfig.js` (check the new OBS for startup dialogs first), then rebuild the OBS plugin.
 - Don't put `[skip ci]` in PR commit messages; GitHub then skips CI for the PR.
 
 ## Docs

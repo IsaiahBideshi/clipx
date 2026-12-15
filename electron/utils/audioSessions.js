@@ -1,0 +1,90 @@
+import koffi from "koffi";
+
+const COINIT_APARTMENTTHREADED = 0x2;
+const CLSCTX_ALL = 0x17;
+const RENDER = 0;
+const DEVICE_STATE_ACTIVE = 0x1;
+const RELEASE = 2;
+let api = null;
+
+function getApi() {
+  if (api) {
+    return api;
+  }
+
+  const ole32 = koffi.load("ole32.dll");
+  koffi.struct("GUID", { data1: "uint32", data2: "uint16", data3: "uint16", data4: koffi.array("uint8", 8) });
+  const CLSIDFromString = ole32.func("int CLSIDFromString(str16 text, _Out_ GUID *guid)");
+  const toGuid = (text) => {
+    const guid = {};
+    CLSIDFromString(text, guid);
+    return guid;
+  };
+
+  api = {
+    CoInitializeEx: ole32.func("int CoInitializeEx(void *reserved, uint32 flags)"),
+    CoUninitialize: ole32.func("void CoUninitialize()"),
+    CoCreateInstance: ole32.func("int CoCreateInstance(GUID *clsid, void *outer, uint32 context, GUID *iid, _Out_ void **object)"),
+    CLSID_MMDeviceEnumerator: toGuid("{BCDE0395-E52F-467C-8E3D-C4579291692E}"),
+    IID_IMMDeviceEnumerator: toGuid("{A95664D2-9614-4F35-A746-DE8DB63617E6}"),
+    IID_IAudioSessionManager2: toGuid("{77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F}"),
+    IID_IAudioSessionControl2: toGuid("{BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D}"),
+    Release: koffi.proto("uint32 ComRelease(void *self)"),
+    QueryInterface: koffi.proto("int ComQueryInterface(void *self, GUID *iid, _Out_ void **object)"),
+    EnumAudioEndpoints: koffi.proto("int ComEnumAudioEndpoints(void *self, int flow, uint32 mask, _Out_ void **devices)"),
+    GetCount: koffi.proto("int ComGetCount(void *self, _Out_ uint32 *count)"),
+    GetItem: koffi.proto("int ComGetItem(void *self, uint32 index, _Out_ void **item)"),
+    Activate: koffi.proto("int ComActivate(void *self, GUID *iid, uint32 context, void *params, _Out_ void **object)"),
+    GetObject: koffi.proto("int ComGetObject(void *self, _Out_ void **object)"),
+    GetProcessId: koffi.proto("int ComGetProcessId(void *self, _Out_ uint32 *pid)"),
+  };
+  return api;
+}
+
+function callMethod(object, index, proto, ...args) {
+  const vtable = koffi.decode(object, "void *");
+  return koffi.call(koffi.decode(vtable, index * koffi.sizeof("void *"), "void *"), proto, object, ...args);
+}
+
+export function listAudioSessionPids() {
+  const { CoInitializeEx, CoUninitialize, CoCreateInstance, Release, ...com } = getApi();
+  const initialized = CoInitializeEx(null, COINIT_APARTMENTTHREADED);
+  const objects = [];
+  const get = (call) => {
+    const out = [null];
+    if (call(out) < 0 || !out[0]) {
+      return null;
+    }
+    objects.push(out[0]);
+    return out[0];
+  };
+  const count = (object) => {
+    const out = [0];
+    return callMethod(object, 3, com.GetCount, out) < 0 ? 0 : out[0];
+  };
+
+  try {
+    const pids = new Set();
+    const enumerator = get((out) => CoCreateInstance(com.CLSID_MMDeviceEnumerator, null, CLSCTX_ALL, com.IID_IMMDeviceEnumerator, out));
+    const devices = enumerator && get((out) => callMethod(enumerator, 3, com.EnumAudioEndpoints, RENDER, DEVICE_STATE_ACTIVE, out));
+    for (let d = 0; devices && d < count(devices); d++) {
+      const device = get((out) => callMethod(devices, 4, com.GetItem, d, out));
+      const manager = device && get((out) => callMethod(device, 3, com.Activate, com.IID_IAudioSessionManager2, CLSCTX_ALL, null, out));
+      const sessions = manager && get((out) => callMethod(manager, 5, com.GetObject, out));
+      for (let s = 0; sessions && s < count(sessions); s++) {
+        const session = get((out) => callMethod(sessions, 4, com.GetItem, s, out));
+        const control = session && get((out) => callMethod(session, 0, com.QueryInterface, com.IID_IAudioSessionControl2, out));
+        const pid = [0];
+        if (control && callMethod(control, 14, com.GetProcessId, pid) >= 0 && pid[0]) {
+          pids.add(pid[0]);
+        }
+      }
+    }
+    return [...pids];
+  } finally {
+    objects.reverse().forEach((object) => callMethod(object, RELEASE, Release));
+    if (initialized >= 0) {
+      CoUninitialize();
+    }
+  }
+}

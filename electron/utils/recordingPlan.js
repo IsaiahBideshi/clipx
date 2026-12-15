@@ -26,7 +26,7 @@ export const DEFAULT_RECORDING_OPTIONS = {
   clipSoundEnabled: true,
   clipSoundVolume: 60,
 };
-const PROCESS_TREE_ROOTS = ["explorer.exe"];
+const OTHER_APPS_SKIPPED_EXES = ["explorer.exe", "svchost.exe", "obs64.exe"];
 const MAX_ENCODE_WIDTH = 4096;
 const LOAD_UNIT = 1920 * 1080 * 60;
 
@@ -219,42 +219,31 @@ export function routeAudioTracks(audio, gameExe = "") {
   };
 }
 
-export function pickOtherAudioApps(windowExes, trackedExes, processes) {
+export function pickOtherAudioProcesses(sessionPids, trackedExes, processes) {
   const toKey = (exe) => String(exe || "").toLowerCase();
-  const tracked = new Set(trackedExes.map(toKey));
-  const windowed = new Set(windowExes.map(toKey));
+  const tracked = new Set(trackedExes.map(toKey).filter(Boolean));
   const processByPid = new Map(processes.map((process) => [process.pid, process]));
-  const blocked = new Set(PROCESS_TREE_ROOTS);
-
-  for (const process of processes) {
-    const exe = toKey(process.exeName);
-    if (!windowed.has(exe) && !tracked.has(exe)) {
-      continue;
-    }
-
+  const ancestorsOf = (process) => {
+    const ancestors = [];
     const visited = new Set([process.pid]);
-    let parent = processByPid.get(process.parentPid);
-    while (parent && !visited.has(parent.pid)) {
+    for (let parent = processByPid.get(process.parentPid); parent && !visited.has(parent.pid); parent = processByPid.get(parent.parentPid)) {
       visited.add(parent.pid);
-      const parentExe = toKey(parent.exeName);
-      if (parentExe !== exe) {
-        blocked.add(parentExe);
-        if (tracked.has(parentExe)) {
-          blocked.add(exe);
-        }
-      }
-      parent = processByPid.get(parent.parentPid);
+      ancestors.push(parent);
     }
+    return ancestors;
+  };
+
+  const owners = [...new Set(sessionPids)].map((pid) => processByPid.get(pid)).filter(Boolean);
+  const blocked = new Set();
+  for (const process of [...owners, ...processes.filter((candidate) => tracked.has(toKey(candidate.exeName)))]) {
+    ancestorsOf(process).forEach((ancestor) => blocked.add(ancestor.pid));
   }
 
-  const picked = new Map();
-  for (const exe of windowExes) {
-    const key = toKey(exe);
-    if (!tracked.has(key) && !blocked.has(key)) {
-      picked.set(key, exe);
-    }
-  }
-  return [...picked.values()];
+  return owners.filter((process) =>
+    !blocked.has(process.pid) &&
+    !OTHER_APPS_SKIPPED_EXES.includes(toKey(process.exeName)) &&
+    ![process, ...ancestorsOf(process)].some((candidate) => tracked.has(toKey(candidate.exeName)))
+  );
 }
 
 export function toAudioTrackMap(...indexes) {

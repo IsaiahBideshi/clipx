@@ -1,0 +1,6 @@
+LIBRARY obs.dll
+EXPORTS
+blog
+obs_data_get_int
+obs_register_source_s
+obs_source_output_audio
