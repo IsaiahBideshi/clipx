@@ -12,6 +12,7 @@
     "build:react": "vite build",
     "build:electron": "electron-builder build --win --publish never",
     "build:player": "vite build --config vite.player.config.js",
+    "build:obs-plugin": "node scripts/build-obs-plugin.js",
     "build": "node scripts/build.js",
     "preview": "vite preview",
     "rebuild:electron": "electron-rebuild -f -o better-sqlite3",

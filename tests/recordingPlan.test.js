@@ -11,7 +11,7 @@ import {
   getFollowScreens,
   numberScreens,
   pickFollowScreen,
-  pickOtherAudioApps,
+  pickOtherAudioProcesses,
   planAudioTracks,
   planRecorders,
   routeAudioTracks,
@@ -178,23 +178,30 @@ test("gives desktop audio its own track when only the mic is separated", () => {
   assert.equal(plan.otherAppsTrack, null);
 });
 
-test("picks other apps whose audio no other track already captures", () => {
+test("picks the processes playing sound that no other track already captures", () => {
   const processes = [
     { pid: 1, parentPid: 0, exeName: "explorer.exe" },
     { pid: 2, parentPid: 1, exeName: "Discord.exe" },
     { pid: 3, parentPid: 2, exeName: "Discord.exe" },
     { pid: 4, parentPid: 1, exeName: "chrome.exe" },
-    { pid: 5, parentPid: 1, exeName: "steam.exe" },
-    { pid: 6, parentPid: 5, exeName: "game.exe" },
-    { pid: 7, parentPid: 2, exeName: "opened-from-discord.exe" },
+    { pid: 5, parentPid: 4, exeName: "chrome.exe" },
+    { pid: 6, parentPid: 1, exeName: "steam.exe" },
+    { pid: 7, parentPid: 6, exeName: "game.exe" },
+    { pid: 8, parentPid: 2, exeName: "opened-from-discord.exe" },
+    { pid: 9, parentPid: 10, exeName: "WhatsApp.Root.exe" },
+    { pid: 10, parentPid: 0, exeName: "svchost.exe" },
+    { pid: 11, parentPid: 9, exeName: "msedgewebview2.exe" },
+    { pid: 12, parentPid: 11, exeName: "msedgewebview2.exe" },
+    { pid: 13, parentPid: 0, exeName: "obs64.exe" },
   ];
+  const pick = (sessionPids, trackedExes) => pickOtherAudioProcesses(sessionPids, trackedExes, processes).map((process) => process.pid);
 
-  assert.deepEqual(
-    pickOtherAudioApps(["explorer.exe", "Discord.exe", "chrome.exe", "CHROME.exe", "steam.exe", "game.exe", "opened-from-discord.exe"], ["discord.exe"], processes),
-    ["CHROME.exe", "game.exe"],
-  );
-  assert.deepEqual(pickOtherAudioApps(["steam.exe"], ["game.exe"], processes), []);
-  assert.deepEqual(pickOtherAudioApps(["chrome.exe"], [""], processes), ["chrome.exe"]);
+  assert.deepEqual(pick([3, 5, 12, 13, 99], ["discord.exe"]), [5, 12]);
+  assert.deepEqual(pick([4, 5], []), [5]);
+  assert.deepEqual(pick([6, 7], ["GAME.exe"]), []);
+  assert.deepEqual(pick([6, 8], ["Discord.exe"]), [6]);
+  assert.deepEqual(pick([1, 10, 6], []), [6]);
+  assert.deepEqual(pick([6, 6], [""]), [6]);
 });
 
 test("survives a loop in the process parents", () => {
@@ -202,7 +209,8 @@ test("survives a loop in the process parents", () => {
     { pid: 1, parentPid: 2, exeName: "a.exe" },
     { pid: 2, parentPid: 1, exeName: "b.exe" },
   ];
-  assert.deepEqual(pickOtherAudioApps(["c.exe"], [], processes), ["c.exe"]);
+  assert.deepEqual(pickOtherAudioProcesses([1], ["b.exe"], processes), []);
+  assert.deepEqual(pickOtherAudioProcesses([1], [], processes), [processes[0]]);
 });
 
 test("matches an OBS monitor by its desktop position", () => {
