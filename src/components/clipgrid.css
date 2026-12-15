@@ -720,6 +720,18 @@
   pointer-events: none;
 }
 
+.clip-card-pending {
+  opacity: 0.6;
+  filter: grayscale(1);
+  pointer-events: none;
+}
+
+.clip-card-pending .clip-pending-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .clip-grid-virtual {
   display: block;
   position: relative;

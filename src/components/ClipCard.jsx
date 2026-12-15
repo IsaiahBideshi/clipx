@@ -5,6 +5,7 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import Tooltip from '@mui/material/Tooltip';
+import CircularProgress from "@mui/material/CircularProgress";
 import DesktopWindowsIcon from "@mui/icons-material/DesktopWindows";
 import BookmarkIcon from "@mui/icons-material/Bookmark";
 import { getScreenCount } from "../../electron/utils/clipManifest.js";
@@ -157,6 +158,20 @@ function ClipCard({ clip, baseFolder, onClick, onContextMenuAction, onDelete, on
 }
 
 export default ClipCard;
+
+export function PendingClipCard({ clip }) {
+  return (
+    <div className="clip-card clip-card-pending" aria-busy="true">
+      <div className="thumb-placeholder clip-pending-thumb">
+        <CircularProgress size={26} />
+      </div>
+      <div>
+        <div className="clip-name">Generating audio tracks…</div>
+        <div className="clip-date">{[clip.gameName, formatDate(clip.createdAt)].filter(Boolean).join(" · ")}</div>
+      </div>
+    </div>
+  );
+}
 
 function getThumbUrl(thumbPath) {
   return thumbPath ? `clipx://image?path=${encodeURIComponent(thumbPath)}` : null;

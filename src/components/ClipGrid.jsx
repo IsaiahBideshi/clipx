@@ -1,4 +1,4 @@
-import ClipCard from "./ClipCard.jsx";
+import ClipCard, { PendingClipCard } from "./ClipCard.jsx";
 import "./clipgrid.css";
 import { formatSessionTime, groupClipSessions } from "../lib/clipSessions.js";
 
@@ -168,6 +168,9 @@ function ClipGrid({
                     const clip = row.clips[columnIndex];
                     if (!clip) {
                       return <div key={`filler-${virtualRow.index}-${columnIndex}`} className="clip-card filler" />;
+                    }
+                    if (clip.pending) {
+                      return <PendingClipCard key={clip.id} clip={clip} />;
                     }
 
                     return (

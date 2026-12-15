@@ -11,6 +11,7 @@ import { Switch, TextField } from "@mui/material";
 import { isTextEntryActive } from "../lib/hotkeys.js";
 import { useAuthSession } from "../lib/authSession.js";
 import { fetchLocalOptions } from "../lib/localOptions.js";
+import { useClippingState } from "../lib/clippingState.js";
 
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react";
 import "overlayscrollbars/overlayscrollbars.css";
@@ -112,6 +113,14 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
   const scrollElementRef = useRef(null);
 
   const collection = useMemo(() => (showSavedFiles ? "saved" : "source"), [showSavedFiles]);
+  const clippingState = useClippingState();
+  const pendingClips = useMemo(() => {
+    const toKey = (folder) => `${String(folder || "").replace(/[\\/]+/g, "\\").replace(/\\$/, "").toLowerCase()}\\`;
+    return collection === "source" && rootPath
+      ? (clippingState?.pendingClips || []).filter((pending) => toKey(pending.clipsFolder).startsWith(toKey(rootPath)))
+      : [];
+  }, [clippingState?.pendingClips, collection, rootPath]);
+  const gridClips = useMemo(() => (pendingClips.length ? [...pendingClips, ...clips] : clips), [pendingClips, clips]);
   const { session } = useAuthSession();
   const queryClient = useQueryClient();
   const optionsQuery = useQuery({
@@ -743,7 +752,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
 
       {(rootPath || loadingInitial) && (
         <ClipGrid
-          clips={clips}
+          clips={gridClips}
           baseFolder={folderPath}
           onSelect={(selectedClip) => setClip(selectedClip)}
           loading={gridLoading}
@@ -761,7 +770,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
         />
       )}
 
-      {!clips.length && !gridLoading && rootPath && initialLoadComplete && (
+      {!gridClips.length && !gridLoading && rootPath && initialLoadComplete && (
         <div className="local-files-empty-state">
           <FolderOffIcon className="local-files-empty-icon" fontSize="large" />
           <h3>{loadError ? "Couldn't load clips" : "No clips found"}</h3>

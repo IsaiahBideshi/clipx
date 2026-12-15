@@ -1,6 +1,6 @@
 export const QUALITY_HEIGHTS = [2160, 1440, 1080, 720, 480];
 export const QUALITY_FPS = [60, 30];
-export const MAX_AUDIO_TRACKS = 4;
+export const MIC_TRACK = 2;
 export const OBS_AUDIO_TRACKS = 6;
 export const MIN_CLIP_SECONDS = 5;
 export const MAX_CLIP_SECONDS = 600;
@@ -19,14 +19,16 @@ export const DEFAULT_RECORDING_OPTIONS = {
   clipSecondaryHeight: 720,
   clipSecondaryFps: 30,
   clipSecondaryBitrate: 6,
-  clipAudioTracks: [],
+  clipMic: false,
+  clipAppTracks: true,
   clipDetectGame: true,
   clipToastEnabled: true,
   clipToastCorner: "right",
   clipSoundEnabled: true,
   clipSoundVolume: 60,
 };
-const OTHER_APPS_SKIPPED_EXES = ["explorer.exe", "svchost.exe", "obs64.exe"];
+const SKIPPED_AUDIO_EXES = ["explorer.exe", "svchost.exe", "obs64.exe"];
+const APP_HOST_EXES = ["msedgewebview2.exe"];
 const MAX_ENCODE_WIDTH = 4096;
 const LOAD_UNIT = 1920 * 1080 * 60;
 
@@ -37,6 +39,7 @@ export function getRecordingOptions(options) {
       merged[key] = options[key];
     }
   }
+  merged.clipMic = options?.clipMic ?? (Array.isArray(options?.clipAudioTracks) && options.clipAudioTracks.some((track) => track?.kind === "mic"));
   merged.clipPrimaryScreen = options?.clipPrimaryScreen ?? null;
   merged.clipSeconds = clampClipSeconds(merged.clipSeconds);
   merged.clipPrimaryBitrate = clampBitrate(merged.clipPrimaryBitrate, DEFAULT_RECORDING_OPTIONS.clipPrimaryBitrate);
@@ -186,42 +189,12 @@ export function estimateLoad(recorders) {
   return "Heavy";
 }
 
-export function planAudioTracks(tracks = []) {
-  const used = tracks.slice(0, MAX_AUDIO_TRACKS).map((track, index) => ({ ...track, index: index + 2 }));
-  const restTrack = used.length ? used.length + 2 : null;
-  const hasAppTracks = used.some((track) => track.kind !== "mic");
-  return {
-    tracks: used,
-    recTracks: [...used.map((track) => track.index), restTrack ?? 1].reduce((mask, index) => mask | (1 << (index - 1)), 1),
-    micTrack: used.find((track) => track.kind === "mic")?.index ?? null,
-    desktopTrack: hasAppTracks ? null : restTrack,
-    otherAppsTrack: hasAppTracks ? restTrack : null,
-    mixFromTracks: used.some((track) => track.kind !== "mic" && Number(track.volume ?? 100) < 100),
-  };
+export function getRecTracks(mic) {
+  return mic ? 0b11 : 0b1;
 }
 
-export function routeAudioTracks(audio, gameExe = "") {
-  const mixTrack = audio.mixFromTracks ? 1 : null;
-  const mixedExes = new Set();
-  const apps = {};
-  for (const track of audio.tracks) {
-    if (track.kind === "mic") {
-      continue;
-    }
-    const exe = (track.kind === "game" ? gameExe : track.exe || "").toLowerCase();
-    apps[track.index] = toAudioTrackMap(mixedExes.has(exe) ? null : mixTrack, track.index);
-    mixedExes.add(exe);
-  }
-  return {
-    desktop: toAudioTrackMap(audio.mixFromTracks ? null : 1, audio.desktopTrack),
-    apps,
-    otherApps: audio.otherAppsTrack ? toAudioTrackMap(mixTrack, audio.otherAppsTrack) : null,
-  };
-}
-
-export function pickOtherAudioProcesses(sessionPids, trackedExes, processes) {
+export function pickAudioProcesses(sessionPids, processes) {
   const toKey = (exe) => String(exe || "").toLowerCase();
-  const tracked = new Set(trackedExes.map(toKey).filter(Boolean));
   const processByPid = new Map(processes.map((process) => [process.pid, process]));
   const ancestorsOf = (process) => {
     const ancestors = [];
@@ -235,15 +208,16 @@ export function pickOtherAudioProcesses(sessionPids, trackedExes, processes) {
 
   const owners = [...new Set(sessionPids)].map((pid) => processByPid.get(pid)).filter(Boolean);
   const blocked = new Set();
-  for (const process of [...owners, ...processes.filter((candidate) => tracked.has(toKey(candidate.exeName)))]) {
+  for (const process of owners) {
     ancestorsOf(process).forEach((ancestor) => blocked.add(ancestor.pid));
   }
 
-  return owners.filter((process) =>
-    !blocked.has(process.pid) &&
-    !OTHER_APPS_SKIPPED_EXES.includes(toKey(process.exeName)) &&
-    ![process, ...ancestorsOf(process)].some((candidate) => tracked.has(toKey(candidate.exeName)))
-  );
+  return owners
+    .filter((process) => !blocked.has(process.pid) && !SKIPPED_AUDIO_EXES.includes(toKey(process.exeName)))
+    .map((process) => {
+      const app = [process, ...ancestorsOf(process)].find((candidate) => !APP_HOST_EXES.includes(toKey(candidate.exeName))) || process;
+      return { ...process, appExe: app.exeName, appName: String(app.exeName || "").replace(/\.exe$/i, "").replace(/\.root$/i, "") };
+    });
 }
 
 export function toAudioTrackMap(...indexes) {

@@ -1,0 +1,6 @@
+LIBRARY obs-frontend-api.dll
+EXPORTS
+obs_frontend_add_event_callback
+obs_frontend_get_last_replay
+obs_frontend_get_replay_buffer_output
+obs_frontend_remove_event_callback
