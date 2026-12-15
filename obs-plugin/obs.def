@@ -1,6 +1,14 @@
 LIBRARY obs.dll
 EXPORTS
+bfree
 blog
+calldata_get_data
+calldata_set_data
+obs_data_create
 obs_data_get_int
+obs_data_release
+obs_data_set_int
+obs_get_proc_handler
 obs_register_source_s
 obs_source_output_audio
+proc_handler_call

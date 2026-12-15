@@ -3,12 +3,20 @@
 #include <windows.h>
 #include <audioclient.h>
 #include <mmdeviceapi.h>
+#include <audiopolicy.h>
+#include "obs-websocket-api.h"
 
 static const GUID CLIPX_IID_IUnknown = {0x00000000, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 static const GUID CLIPX_IID_IAgileObject = {0x94ea2b94, 0xe9cc, 0x49e0, {0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90}};
 static const GUID CLIPX_IID_IActivateAudioInterfaceCompletionHandler = {0x41d949ab, 0x9862, 0x444a, {0x80, 0xf6, 0xc2, 0x61, 0x33, 0x4d, 0xa5, 0xeb}};
 static const GUID CLIPX_IID_IAudioClient = {0x1cb9ad4c, 0xdbfa, 0x4c32, {0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2}};
 static const GUID CLIPX_IID_IAudioCaptureClient = {0xc8adbd64, 0xe71e, 0x48a0, {0xa4, 0xde, 0x18, 0x5c, 0x39, 0x5c, 0xd3, 0x17}};
+static const GUID CLIPX_CLSID_MMDeviceEnumerator = {0xbcde0395, 0xe52f, 0x467c, {0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e}};
+static const GUID CLIPX_IID_IMMDeviceEnumerator = {0xa95664d2, 0x9614, 0x4f35, {0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6}};
+static const GUID CLIPX_IID_IMMNotificationClient = {0x7991eec9, 0x7e89, 0x4d85, {0x83, 0x90, 0x6c, 0x70, 0x3c, 0xec, 0x60, 0xc0}};
+static const GUID CLIPX_IID_IAudioSessionManager2 = {0x77aa99a0, 0x1bd6, 0x484f, {0x8b, 0xc7, 0x2c, 0x65, 0x4c, 0x9a, 0x9b, 0x6f}};
+static const GUID CLIPX_IID_IAudioSessionNotification = {0x641dd20b, 0x4d41, 0x49cc, {0xab, 0xa3, 0x17, 0x4b, 0x94, 0x77, 0xbb, 0x08}};
+static const GUID CLIPX_IID_IAudioSessionControl2 = {0xbfb7ff88, 0x7239, 0x4fc9, {0x8f, 0xa2, 0x07, 0xc9, 0x50, 0xbe, 0x9c, 0x6d}};
 
 OBS_DECLARE_MODULE()
 
@@ -265,8 +273,205 @@ static struct obs_source_info process_audio_capture = {
 	.icon_type = OBS_ICON_TYPE_PROCESS_AUDIO_OUTPUT,
 };
 
+#define MAX_ENDPOINTS 32
+
+static obs_websocket_vendor vendor = NULL;
+static HANDLE watch_stop = NULL;
+static HANDLE devices_changed = NULL;
+static HANDLE watch_thread = NULL;
+
+static ULONG STDMETHODCALLTYPE static_add_ref(void *self)
+{
+	UNUSED_PARAMETER(self);
+	return 1;
+}
+
+static ULONG STDMETHODCALLTYPE static_release(void *self)
+{
+	UNUSED_PARAMETER(self);
+	return 1;
+}
+
+static HRESULT STDMETHODCALLTYPE session_query_interface(IAudioSessionNotification *self, REFIID riid, void **out)
+{
+	if (IsEqualIID(riid, &CLIPX_IID_IUnknown) || IsEqualIID(riid, &CLIPX_IID_IAudioSessionNotification)) {
+		*out = self;
+		return S_OK;
+	}
+	*out = NULL;
+	return E_NOINTERFACE;
+}
+
+static HRESULT STDMETHODCALLTYPE session_created(IAudioSessionNotification *self, IAudioSessionControl *session)
+{
+	UNUSED_PARAMETER(self);
+	IAudioSessionControl2 *control = NULL;
+	DWORD pid = 0;
+	if (SUCCEEDED(IAudioSessionControl_QueryInterface(session, &CLIPX_IID_IAudioSessionControl2, (void **)&control))) {
+		IAudioSessionControl2_GetProcessId(control, &pid);
+		IAudioSessionControl2_Release(control);
+	}
+	obs_data_t *data = obs_data_create();
+	obs_data_set_int(data, "pid", pid);
+	obs_websocket_vendor_emit_event(vendor, "AudioSessionCreated", data);
+	obs_data_release(data);
+	return S_OK;
+}
+
+static IAudioSessionNotificationVtbl session_vtbl = {
+	session_query_interface,
+	(ULONG(STDMETHODCALLTYPE *)(IAudioSessionNotification *))static_add_ref,
+	(ULONG(STDMETHODCALLTYPE *)(IAudioSessionNotification *))static_release,
+	session_created,
+};
+static IAudioSessionNotification session_watch = {&session_vtbl};
+
+static HRESULT STDMETHODCALLTYPE device_query_interface(IMMNotificationClient *self, REFIID riid, void **out)
+{
+	if (IsEqualIID(riid, &CLIPX_IID_IUnknown) || IsEqualIID(riid, &CLIPX_IID_IMMNotificationClient)) {
+		*out = self;
+		return S_OK;
+	}
+	*out = NULL;
+	return E_NOINTERFACE;
+}
+
+static HRESULT STDMETHODCALLTYPE device_state_changed(IMMNotificationClient *self, LPCWSTR id, DWORD state)
+{
+	UNUSED_PARAMETER(self);
+	UNUSED_PARAMETER(id);
+	UNUSED_PARAMETER(state);
+	SetEvent(devices_changed);
+	return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE device_added(IMMNotificationClient *self, LPCWSTR id)
+{
+	UNUSED_PARAMETER(self);
+	UNUSED_PARAMETER(id);
+	SetEvent(devices_changed);
+	return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE default_device_changed(IMMNotificationClient *self, EDataFlow flow, ERole role, LPCWSTR id)
+{
+	UNUSED_PARAMETER(self);
+	UNUSED_PARAMETER(flow);
+	UNUSED_PARAMETER(role);
+	UNUSED_PARAMETER(id);
+	return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE device_property_changed(IMMNotificationClient *self, LPCWSTR id, const PROPERTYKEY key)
+{
+	UNUSED_PARAMETER(self);
+	UNUSED_PARAMETER(id);
+	UNUSED_PARAMETER(key);
+	return S_OK;
+}
+
+static IMMNotificationClientVtbl device_vtbl = {
+	device_query_interface,
+	(ULONG(STDMETHODCALLTYPE *)(IMMNotificationClient *))static_add_ref,
+	(ULONG(STDMETHODCALLTYPE *)(IMMNotificationClient *))static_release,
+	device_state_changed,
+	device_added,
+	device_added,
+	default_device_changed,
+	device_property_changed,
+};
+static IMMNotificationClient device_watch = {&device_vtbl};
+
+static void unwatch_sessions(IAudioSessionManager2 **managers, UINT *count)
+{
+	for (UINT i = 0; i < *count; i++) {
+		IAudioSessionManager2_UnregisterSessionNotification(managers[i], &session_watch);
+		IAudioSessionManager2_Release(managers[i]);
+	}
+	*count = 0;
+}
+
+static void watch_sessions(IMMDeviceEnumerator *enumerator, IAudioSessionManager2 **managers, UINT *count)
+{
+	IMMDeviceCollection *devices = NULL;
+	UINT total = 0;
+	if (FAILED(IMMDeviceEnumerator_EnumAudioEndpoints(enumerator, eRender, DEVICE_STATE_ACTIVE, &devices)) ||
+	    FAILED(IMMDeviceCollection_GetCount(devices, &total))) {
+		total = 0;
+	}
+	for (UINT i = 0; i < total && *count < MAX_ENDPOINTS; i++) {
+		IMMDevice *device = NULL;
+		IAudioSessionManager2 *manager = NULL;
+		IAudioSessionEnumerator *sessions = NULL;
+		if (SUCCEEDED(IMMDeviceCollection_Item(devices, i, &device)) &&
+		    SUCCEEDED(IMMDevice_Activate(device, &CLIPX_IID_IAudioSessionManager2, CLSCTX_ALL, NULL, (void **)&manager)) &&
+		    SUCCEEDED(IAudioSessionManager2_GetSessionEnumerator(manager, &sessions)) &&
+		    SUCCEEDED(IAudioSessionManager2_RegisterSessionNotification(manager, &session_watch))) {
+			managers[(*count)++] = manager;
+			manager = NULL;
+		}
+		if (sessions) {
+			IAudioSessionEnumerator_Release(sessions);
+		}
+		if (manager) {
+			IAudioSessionManager2_Release(manager);
+		}
+		if (device) {
+			IMMDevice_Release(device);
+		}
+	}
+	if (devices) {
+		IMMDeviceCollection_Release(devices);
+	}
+}
+
+static DWORD WINAPI watch_thread_main(void *data)
+{
+	UNUSED_PARAMETER(data);
+	CoInitializeEx(NULL, COINIT_MULTITHREADED);
+	IMMDeviceEnumerator *enumerator = NULL;
+	IAudioSessionManager2 *managers[MAX_ENDPOINTS];
+	UINT count = 0;
+	if (SUCCEEDED(CoCreateInstance(&CLIPX_CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &CLIPX_IID_IMMDeviceEnumerator, (void **)&enumerator))) {
+		IMMDeviceEnumerator_RegisterEndpointNotificationCallback(enumerator, &device_watch);
+		HANDLE events[] = {watch_stop, devices_changed};
+		do {
+			unwatch_sessions(managers, &count);
+			watch_sessions(enumerator, managers, &count);
+		} while (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1);
+		unwatch_sessions(managers, &count);
+		IMMDeviceEnumerator_UnregisterEndpointNotificationCallback(enumerator, &device_watch);
+		IMMDeviceEnumerator_Release(enumerator);
+	}
+	CoUninitialize();
+	return 0;
+}
+
 bool obs_module_load(void)
 {
 	obs_register_source(&process_audio_capture);
 	return true;
+}
+
+void obs_module_post_load(void)
+{
+	vendor = obs_websocket_register_vendor("clipx-process-audio");
+	if (!vendor) {
+		blog(LOG_WARNING, "[clipx-process-audio] obs-websocket isn't loaded, so new audio sessions won't be reported");
+		return;
+	}
+	watch_stop = CreateEvent(NULL, TRUE, FALSE, NULL);
+	devices_changed = CreateEvent(NULL, FALSE, FALSE, NULL);
+	watch_thread = CreateThread(NULL, 0, watch_thread_main, NULL, 0, NULL);
+}
+
+void obs_module_unload(void)
+{
+	if (watch_thread) {
+		SetEvent(watch_stop);
+		WaitForSingleObject(watch_thread, INFINITE);
+		CloseHandle(watch_thread);
+		CloseHandle(watch_stop);
+		CloseHandle(devices_changed);
+	}
 }

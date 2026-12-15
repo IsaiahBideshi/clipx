@@ -12,7 +12,7 @@ import { getCachedThumbnailPath, getClipGroup, markIndexedClipMissing, upsertInd
 import { getCurrentGame, getGameForClip, setGameForCurrentExe, startGameDetection, stopGameDetection } from "./gameDetectionService.js";
 import { findProcessPath, getForegroundWindow, listProcesses } from "../utils/foregroundWindow.js";
 import { listAudioSessionPids } from "../utils/audioSessions.js";
-import { PROCESS_AUDIO_INPUT_KIND, installObsPlugin } from "../utils/obsPlugin.js";
+import { OBS_PLUGIN_NAME, PROCESS_AUDIO_INPUT_KIND, installObsPlugin } from "../utils/obsPlugin.js";
 import { isHotkeyDown, parseAccelerator } from "../utils/accelerator.js";
 import { isKeyDown } from "../utils/keyState.js";
 import {
@@ -54,14 +54,14 @@ const DESKTOP_AUDIO_INPUT_NAME = "ClipX Desktop Audio";
 const MIC_INPUT_NAME = "ClipX Microphone";
 const APP_LIST_INPUT_NAME = "ClipX App List";
 const OTHER_APP_INPUT_PREFIX = "ClipX Other App ";
-const OTHER_APPS_SYNC_INTERVAL_MS = 1000;
+const OTHER_APPS_SYNC_INTERVAL_MS = 5000;
 const CONNECT_TIMEOUT_MS = 30 * 1000;
 const CONNECT_RETRY_MS = 500;
 const SAVE_TIMEOUT_MS = 20 * 1000;
 const FOLLOW_INTERVAL_MS = 500;
 const HOTKEY_POLL_MS = 25;
 const IDENTIFY_DURATION_MS = 2500;
-const OUTPUTS_EVENT_SUBSCRIPTION = 1 << 6;
+const EVENT_SUBSCRIPTIONS = (1 << 6) | (1 << 9);
 
 const LOW_DISK_BYTES = 5 * 1024 ** 3;
 
@@ -307,6 +307,10 @@ function closeRecorderSocket(recorder) {
 }
 
 function handleRecorderEvent(recorder, { eventType, eventData }) {
+  if (eventType === "VendorEvent" && eventData.vendorName === OBS_PLUGIN_NAME && eventData.eventType === "AudioSessionCreated") {
+    runOtherAppsSync();
+  }
+
   if (eventType === "ReplayBufferSaved") {
     recorder.saveWaiter?.resolve(eventData.savedReplayPath);
   }
@@ -340,7 +344,7 @@ function openSocket(recorder, { port, password }) {
           op: 1,
           d: {
             rpcVersion: 1,
-            eventSubscriptions: OUTPUTS_EVENT_SUBSCRIPTION,
+            eventSubscriptions: EVENT_SUBSCRIPTIONS,
             authentication: d.authentication
               ? obsAuth(password, d.authentication.salt, d.authentication.challenge)
               : undefined,
@@ -519,15 +523,23 @@ async function syncOtherApps(recorder, options) {
 
 function runOtherAppsSync() {
   const main = recorders.get("main");
-  if (!main?.socket || main.syncingOtherApps || latestState.status !== "ready") {
+  if (!main?.socket || latestState.status !== "ready") {
+    return;
+  }
+  if (main.syncingOtherApps) {
+    main.otherAppsSyncQueued = true;
     return;
   }
 
   main.syncingOtherApps = true;
+  main.otherAppsSyncQueued = false;
   syncOtherApps(main, appliedOptions)
     .catch((error) => console.error("ClipX: Failed to update the other apps track:", error))
     .finally(() => {
       main.syncingOtherApps = false;
+      if (main.otherAppsSyncQueued) {
+        runOtherAppsSync();
+      }
     });
 }
 
