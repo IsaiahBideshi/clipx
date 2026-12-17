@@ -109,7 +109,7 @@ export async function buildAppTracks({ clipPath, dumpDir, clipEndFrame, apps, ga
   const entries = chunked
     ? (await fs.promises.readdir(dumpDir)).filter((file) => file.endsWith(".chunks")).map((file) => ({ pid: Number.parseInt(file, 10), file }))
     : index.captures;
-  if (!index.mix || !entries.length) {
+  if (!entries.length) {
     return [];
   }
 
@@ -119,7 +119,12 @@ export async function buildAppTracks({ clipPath, dumpDir, clipEndFrame, apps, ga
     throw new Error("Couldn't read the clip's duration.");
   }
   const clipFrames = Math.round(duration * APP_SAMPLE_RATE);
-  const clipStartFrame = await findClipStart(clipPath, path.join(dumpDir, index.mix.file), index.mix.startFrame, clipEndFrame, duration);
+  if (!index.mix) {
+    console.warn("ClipX: Lined up the app tracks by the save time (the full mix copy was silent).");
+  }
+  const clipStartFrame = index.mix
+    ? await findClipStart(clipPath, path.join(dumpDir, index.mix.file), index.mix.startFrame, clipEndFrame, duration)
+    : clipEndFrame - clipFrames;
 
   const tracks = [];
   const groups = groupCaptures(entries, apps, game);

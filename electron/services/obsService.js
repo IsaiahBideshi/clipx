@@ -1129,6 +1129,10 @@ export async function startRecording() {
     if (!started.includes(main)) {
       throw results[all.indexOf(main)].reason;
     }
+    const missing = all.length - started.length;
+    if (missing) {
+      notify("failed", "Recording without a screen", `${missing === 1 ? "1 screen" : `${missing} screens`} couldn't start recording.`);
+    }
 
     activeRecording = { status: "on", startedAt: Date.now(), screens: getScreens(), options, recorders: started, audioDir, pausedFrom: null, pausedFrames: 0, resuming: null };
     console.info(`ClipX: Started recording (${started.length}/${all.length} screens).`);
