@@ -18,7 +18,7 @@ import TextField from '@mui/material/TextField';
 import AutoComplete from '@mui/material/Autocomplete';
 import InputAdornment from '@mui/material/InputAdornment';
 import SearchIcon from '@mui/icons-material/Search';
-import { Button, CircularProgress } from "@mui/material";
+import { Button, Checkbox, CircularProgress, FormControlLabel } from "@mui/material";
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react";
 import "overlayscrollbars/overlayscrollbars.css";
 
@@ -66,6 +66,9 @@ async function fetchLibraryClips(session, filters, offset = 0) {
   if (filters.clipId) {
     query.clipId = filters.clipId;
   }
+  if (filters.privateOnly) {
+    query.private = "true";
+  }
   if (filters.tags?.length) {
     query.tagIds = filters.tags.filter((tag) => tag?.id).map((tag) => tag.id).join(",");
     query.tagLabels = JSON.stringify(filters.tags.filter((tag) => typeof tag === "string"));
@@ -105,6 +108,7 @@ function libraryClipsKey(userId, filters) {
     filters.game?.id ?? null,
     filters.owner?.id ?? null,
     (filters.tags || []).map((tag) => tag?.id ?? tag),
+    Boolean(filters.privateOnly),
   ];
 }
 
@@ -198,7 +202,8 @@ export default function Library() {
   const [draftOwner, setDraftOwner] = useState(null);
   const [ownerInput, setOwnerInput] = useState("");
   const { options: ownerOptions, loading: loadingOwners } = useSearch(ownerInput, searchOwners);
-  const [filters, setFilters] = useState({ title: "", game: null, tags: [], owner: null });
+  const [draftPrivateOnly, setDraftPrivateOnly] = useState(false);
+  const [filters, setFilters] = useState({ title: "", game: null, tags: [], owner: null, privateOnly: false });
   const { session, loading: loadingSession } = useAuthSession();
 
   const navigate = useNavigate();
@@ -370,8 +375,14 @@ export default function Library() {
       game: draftGame,
       tags: draftTags,
       owner: draftOwner,
+      privateOnly: draftPrivateOnly,
     });
   }
+
+  useEffect(() => {
+    const timer = setTimeout(applyFilters, 300);
+    return () => clearTimeout(timer);
+  }, [draftTitle, draftGame, draftTags, draftOwner, draftPrivateOnly]);
 
   function clearFilters() {
     setDraftTitle("");
@@ -380,7 +391,8 @@ export default function Library() {
     setDraftTags([]);
     setDraftOwner(null);
     setOwnerInput("");
-    setFilters({ title: "", game: null, tags: [], owner: null });
+    setDraftPrivateOnly(false);
+    setFilters({ title: "", game: null, tags: [], owner: null, privateOnly: false });
   }
 
 
@@ -552,6 +564,11 @@ export default function Library() {
           </div>
         </div>
         <div className="search-actions">
+          <FormControlLabel
+            className="search-private"
+            control={<Checkbox checked={draftPrivateOnly} onChange={(e) => setDraftPrivateOnly(e.target.checked)} />}
+            label="Private clips only"
+          />
           <Button variant={"contained"} onClick={applyFilters}>Filter</Button>
           <Button variant={"outlined"} onClick={clearFilters}>Clear</Button>
         </div>

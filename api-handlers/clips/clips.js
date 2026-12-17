@@ -84,6 +84,10 @@ export default async function handler(req, res) {
           query = query.eq('id', req.query.clipId)
         }
 
+        if (req.query.private === 'true') {
+          query = query.eq('visibility', 'private').eq('owner_id', user.id)
+        }
+
         const tagIds = String(req.query.tagIds || '')
           .split(',')
           .map((id) => id.trim())
