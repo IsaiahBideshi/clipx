@@ -313,6 +313,10 @@
   margin-top: 18px;
 }
 
+.search-private {
+  margin-right: auto;
+}
+
 .search-error {
   margin: 12px 0 0;
   color: #f87171;
