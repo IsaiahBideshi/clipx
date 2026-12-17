@@ -9,7 +9,7 @@ export function getClippingStatusLabel(state) {
     case "starting":
       return "Starting OBS...";
     case "ready": {
-      const label = state.recordingStatus ? "Recording" : "Clipping";
+      const label = state.clipping && !state.recordingStatus ? "Clipping" : "Recording";
       return state.recordings?.length > 1 ? `${label} · ${describeRecorders(state.recordings)}` : label;
     }
     case "error":

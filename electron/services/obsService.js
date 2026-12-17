@@ -119,6 +119,7 @@ function getSnapshot() {
     recordings: [...recorders.values()].map((recorder) => ({ role: recorder.plan.role, screenId: recorder.plan.screenId })),
     game: getCurrentGame(),
     pendingClips,
+    clipping: Boolean(appliedOptions?.clipping),
     recordingStatus: activeRecording?.status || null,
   };
 }
