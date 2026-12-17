@@ -3,6 +3,7 @@ import './recording.css';
 import '../components/clipgrid.css';
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Autocomplete from "@mui/material/Autocomplete";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
@@ -22,7 +23,7 @@ import { getOptions } from "./Settings.jsx";
 import { useAuthSession } from "../lib/authSession.js";
 import { toAccelerator } from "../lib/hotkeys.js";
 import { getClippingStatusLabel, useClippingState } from "../lib/clippingState.js";
-import { useBackdropClose, useEscapeKey } from "../lib/modalClose.js";
+import { useBackdropClose } from "../lib/modalClose.js";
 import TrackIcon from "../components/TrackIcon.jsx";
 import {
   MAX_BITRATE_MBPS,
@@ -101,9 +102,30 @@ function GameAssignmentsDialog({ onClose }) {
   const [assignments, setAssignments] = useState([]);
   const [runningApps, setRunningApps] = useState(null);
   const [draft, setDraft] = useState(null);
-
-  useEscapeKey(onClose, true);
+  const [opener] = useState(() => document.activeElement);
+  const addButtonRef = useRef(null);
   const backdropProps = useBackdropClose(onClose, true);
+
+  useEffect(() => {
+    const root = document.getElementById("root");
+    root.inert = true;
+    addButtonRef.current?.focus();
+    return () => {
+      root.inert = false;
+      opener?.focus?.();
+    };
+  }, [opener]);
+
+  useEffect(() => {
+    function onKeyDown(event) {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
 
   useEffect(() => {
     window.clipx?.listGameAssignments?.()
@@ -139,7 +161,7 @@ function GameAssignmentsDialog({ onClose }) {
       });
     if (updated) {
       setAssignments(updated);
-      setDraft(null);
+      setDraft((current) => (current === next ? null : current));
     }
   }
 
@@ -153,7 +175,7 @@ function GameAssignmentsDialog({ onClose }) {
     }
   }
 
-  return (
+  return createPortal(
     <div className="delete-modal" {...backdropProps}>
       <div className="delete-modal-content game-assignments-modal" role="dialog" aria-modal="true" aria-labelledby="game-assignments-title">
         <h3 id="game-assignments-title">Assigned games</h3>
@@ -215,10 +237,11 @@ function GameAssignmentsDialog({ onClose }) {
         </div>
         <div className="game-assignments-actions">
           <button className="cancel-button" onClick={onClose}>Close</button>
-          <button className="rename-button" disabled={Boolean(draft)} onClick={startDraft}>Add new</button>
+          <button className="rename-button" ref={addButtonRef} disabled={Boolean(draft)} onClick={startDraft}>Add new</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
