@@ -291,4 +291,4 @@ A version with a pre-release part (e.g. `1.3.0-beta.1`) is published as a GitHub
 
 ### Announcements
 
-To show a one-time how-to after an update, add a `# vX.Y.Z Title` section to `ANNOUNCEMENTS.md`; its body runs until the next `# vX.Y.Z` heading. It shows at the top of the post-update changelog popup for users updating from an older version to that version or later. Fresh installs don't see it.
+To show a one-time how-to after an update, add a `# vX.Y.Z Title` section to `ANNOUNCEMENTS.md`; its body runs until the next `# vX.Y.Z` heading. It shows at the top of the post-update changelog popup for users updating from an older version to that version or later. Fresh installs don't see it. The popup only opens when the running version is newer than the last one seen (`clipx:lastSeenChangelogVersion` in `auth-storage.json`, which dev builds share with the installed app), so running an older build doesn't open it.
