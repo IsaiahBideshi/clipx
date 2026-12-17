@@ -87,48 +87,21 @@ export function findOffset(source, target, rate, expected, range) {
   return fine;
 }
 
-export function getMediaSegments(anchor, frames, pauses = []) {
-  const segments = [];
-  let end = anchor + frames;
-  let remaining = frames;
-  for (const pause of [...pauses].sort((a, b) => b.to - a.to)) {
-    if (remaining <= 0) {
-      break;
-    }
-    if (pause.to >= end) {
-      continue;
-    }
-    const length = Math.min(remaining, end - pause.to);
-    segments.unshift({ start: end - length, frames: length });
-    remaining -= length;
-    end = pause.from;
-  }
-  if (remaining > 0) {
-    segments.unshift({ start: end - remaining, frames: remaining });
-  }
-  return segments;
-}
-
-export function mixAppTrack(captures, segments) {
-  const clipFrames = segments.reduce((total, segment) => total + segment.frames, 0);
+export function mixAppTrack(captures, clipStartFrame, clipFrames) {
   const out = new Int16Array(clipFrames * APP_CHANNELS);
   let audible = false;
-  let offset = 0;
-  for (const segment of segments) {
-    for (const { samples, startFrame } of captures) {
-      const shift = startFrame - segment.start;
-      const from = Math.max(0, -shift);
-      const to = Math.min(samples.length / APP_CHANNELS, segment.frames - shift);
-      for (let frame = from; frame < to; frame++) {
-        for (let channel = 0; channel < APP_CHANNELS; channel++) {
-          const at = (offset + frame + shift) * APP_CHANNELS + channel;
-          const value = out[at] + samples[frame * APP_CHANNELS + channel];
-          out[at] = Math.max(-32768, Math.min(32767, value));
-          audible ||= Math.abs(value) >= AUDIBLE_LEVEL;
-        }
+  for (const { samples, startFrame } of captures) {
+    const shift = startFrame - clipStartFrame;
+    const from = Math.max(0, -shift);
+    const to = Math.min(samples.length / APP_CHANNELS, clipFrames - shift);
+    for (let frame = from; frame < to; frame++) {
+      for (let channel = 0; channel < APP_CHANNELS; channel++) {
+        const at = (frame + shift) * APP_CHANNELS + channel;
+        const value = out[at] + samples[frame * APP_CHANNELS + channel];
+        out[at] = Math.max(-32768, Math.min(32767, value));
+        audible ||= Math.abs(value) >= AUDIBLE_LEVEL;
       }
     }
-    offset += segment.frames;
   }
   return audible ? out : null;
 }
@@ -149,28 +122,26 @@ async function* readChunks(file) {
   }
 }
 
-export async function* readChunkedTrack(files, segments) {
+export async function* readChunkedTrack(files, startFrame, frames) {
   const readers = files.map(readChunks);
   try {
     const heads = await Promise.all(readers.map((reader) => reader.next()));
-    for (const { start, frames } of segments) {
-      for (let second = Math.floor(start / APP_SAMPLE_RATE); second * APP_SAMPLE_RATE < start + frames; second++) {
-        const block = new Int16Array(CHUNK_SAMPLES);
-        for (let i = 0; i < readers.length; i++) {
-          while (!heads[i].done && heads[i].value.second < second) {
-            heads[i] = await readers[i].next();
-          }
-          if (!heads[i].done && heads[i].value.second === second) {
-            const { samples } = heads[i].value;
-            for (let j = 0; j < CHUNK_SAMPLES; j++) {
-              block[j] = Math.max(-32768, Math.min(32767, block[j] + samples[j]));
-            }
+    for (let second = Math.floor(startFrame / APP_SAMPLE_RATE); second * APP_SAMPLE_RATE < startFrame + frames; second++) {
+      const block = new Int16Array(CHUNK_SAMPLES);
+      for (let i = 0; i < readers.length; i++) {
+        while (!heads[i].done && heads[i].value.second < second) {
+          heads[i] = await readers[i].next();
+        }
+        if (!heads[i].done && heads[i].value.second === second) {
+          const { samples } = heads[i].value;
+          for (let j = 0; j < CHUNK_SAMPLES; j++) {
+            block[j] = Math.max(-32768, Math.min(32767, block[j] + samples[j]));
           }
         }
-        const from = Math.max(0, start - second * APP_SAMPLE_RATE);
-        const to = Math.min(APP_SAMPLE_RATE, start + frames - second * APP_SAMPLE_RATE);
-        yield block.subarray(from * APP_CHANNELS, to * APP_CHANNELS);
       }
+      const from = Math.max(0, startFrame - second * APP_SAMPLE_RATE);
+      const to = Math.min(APP_SAMPLE_RATE, startFrame + frames - second * APP_SAMPLE_RATE);
+      yield block.subarray(from * APP_CHANNELS, to * APP_CHANNELS);
     }
   } finally {
     await Promise.all(readers.map((reader) => reader.return()));

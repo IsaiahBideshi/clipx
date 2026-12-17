@@ -77,7 +77,10 @@ static struct capture *captures = NULL;
 static struct ring **retired = NULL;
 static size_t retired_count = 0;
 static struct ring *mix_ring = NULL;
+static volatile LONG64 paused_frames = 0;
+static volatile LONG64 paused_at = 0;
 static bool recording = false;
+static bool record_failed = false;
 static UINT64 record_first_second = 0;
 static unsigned record_files = 0;
 static char record_dir[4096];
@@ -96,6 +99,11 @@ static UINT64 now_frame(void)
 	QueryPerformanceCounter(&now);
 	QueryPerformanceFrequency(&frequency);
 	return to_frame(now.QuadPart, frequency.QuadPart);
+}
+
+static UINT64 media_now_frame(void)
+{
+	return now_frame() - (UINT64)paused_frames;
 }
 
 static struct ring *ring_create(DWORD pid)
@@ -141,9 +149,10 @@ static bool has_sound(const int16_t *samples, size_t count)
 static void ring_write(struct ring *ring, const int16_t *data, UINT32 frames, UINT64 frame)
 {
 	UINT64 window = (UINT64)window_seconds;
-	if (!window || !frames) {
+	if (!window || !frames || paused_at) {
 		return;
 	}
+	frame -= (UINT64)paused_frames;
 
 	AcquireSRWLockExclusive(&ring->lock);
 	if (!ring->end_frame) {
@@ -294,10 +303,11 @@ static void record_flush(struct ring *ring, bool final)
 			char path[4200];
 			snprintf(path, sizeof(path), "%s/%lu-%u.chunks", record_dir, ring->pid, record_files++);
 			ring->record = os_fopen(path, "wb");
+			record_failed |= !ring->record;
 		}
-		if (sound && ring->record) {
-			fwrite(&second, sizeof(second), 1, ring->record);
-			fwrite(chunk, sizeof(int16_t), CHUNK_SAMPLES, ring->record);
+		if (sound && ring->record &&
+		    (fwrite(&second, sizeof(second), 1, ring->record) != 1 || fwrite(chunk, sizeof(int16_t), CHUNK_SAMPLES, ring->record) != CHUNK_SAMPLES)) {
+			record_failed = true;
 		}
 	}
 	free(chunk);
@@ -305,7 +315,7 @@ static void record_flush(struct ring *ring, bool final)
 		ring->record_second = last;
 	}
 	if (final && ring->record) {
-		fclose(ring->record);
+		record_failed |= fclose(ring->record) != 0;
 		ring->record = NULL;
 	}
 }
@@ -526,7 +536,7 @@ static void *create(obs_data_t *settings, obs_source_t *source)
 
 static void prune_retired(void)
 {
-	UINT64 oldest = now_frame() - (UINT64)window_seconds * CHUNK_FRAMES;
+	UINT64 oldest = media_now_frame() - (UINT64)window_seconds * CHUNK_FRAMES;
 	size_t kept = 0;
 	for (size_t i = 0; i < retired_count; i++) {
 		if (retired[i]->end_frame > oldest) {
@@ -785,7 +795,7 @@ static void free_job(struct save_job *job)
 static struct save_job *take_snapshot(void)
 {
 	struct save_job *job = calloc(1, sizeof(*job));
-	job->saved_frame = now_frame();
+	job->saved_frame = media_now_frame();
 	job->window = (UINT64)window_seconds;
 	job->mix = ring_freeze(mix_ring, job->window);
 	AcquireSRWLockExclusive(&captures_lock);
@@ -919,12 +929,13 @@ static void on_start_recording_request(obs_data_t *request, obs_data_t *response
 	AcquireSRWLockExclusive(&captures_lock);
 	if (!recording) {
 		char temp[MAX_PATH * 4];
-		UINT64 now = now_frame();
+		UINT64 now = media_now_frame();
 		get_temp_dir(temp, sizeof(temp));
 		snprintf(record_dir, sizeof(record_dir), "%sclipx-app-audio-rec-%llu", temp, now);
 		os_mkdir(record_dir);
 		record_first_second = now / CHUNK_FRAMES - RECORD_LEAD_SECONDS;
 		record_files = 0;
+		record_failed = false;
 		for (struct capture *capture = captures; capture; capture = capture->next) {
 			capture->ring->record_second = record_first_second;
 		}
@@ -961,6 +972,7 @@ static void on_stop_recording_request(obs_data_t *request, obs_data_t *response,
 
 		snprintf(path, sizeof(path), "%s/index.json", record_dir);
 		FILE *index = os_fopen(path, "wb");
+		record_failed |= !index;
 		if (index) {
 			if (has_mix) {
 				fprintf(index, "{\"sampleRate\":%d,\"mix\":{\"file\":\"mix.wav\",\"startFrame\":%llu}}\n", SAMPLE_RATE, from);
@@ -970,7 +982,9 @@ static void on_stop_recording_request(obs_data_t *request, obs_data_t *response,
 			fclose(index);
 		}
 		obs_data_set_string(response, "dir", record_dir);
-		blog(LOG_INFO, "[clipx-process-audio] Saved the app audio for a recording");
+		obs_data_set_bool(response, "failed", record_failed);
+		blog(record_failed ? LOG_WARNING : LOG_INFO, "[clipx-process-audio] Saved the app audio for a recording%s",
+		     record_failed ? ", but some of it couldn't be written" : "");
 	}
 	ReleaseSRWLockExclusive(&record_lock);
 }
@@ -1003,6 +1017,11 @@ static void on_frontend_event(enum obs_frontend_event event, void *data)
 		start_buffering();
 	} else if (event == OBS_FRONTEND_EVENT_REPLAY_BUFFER_SAVED) {
 		save_audio();
+	} else if (event == OBS_FRONTEND_EVENT_RECORDING_PAUSED) {
+		InterlockedExchange64(&paused_at, (LONG64)now_frame());
+	} else if ((event == OBS_FRONTEND_EVENT_RECORDING_UNPAUSED || event == OBS_FRONTEND_EVENT_RECORDING_STOPPED) && paused_at) {
+		InterlockedExchangeAdd64(&paused_frames, (LONG64)now_frame() - paused_at);
+		InterlockedExchange64(&paused_at, 0);
 	}
 }
 
