@@ -15,6 +15,7 @@ If something goes wrong, click **Export logs** in Settings and attach the zip it
 
 **Record**
 - Turn on clipping on the Recording page and press your hotkey to save the last few seconds. The hotkey works while you're in a game, even in fullscreen, but not while an app running as administrator is focused, unless you turn on **Run as administrator** in Settings.
+- Click **Start Recording** on the Recording page to record for as long as you like, pause and resume it, then **Stop Recording**. Recordings use the same screens, audio tracks and game detection as clips and show up with them, even when clipping is off. Like in OBS, you can't save clips while a recording is paused.
 - Record all your screens at once, with the main recording following your mouse or the app you're using.
 - Every app that makes sound during a clip gets its own audio track, and so does your mic if you record it.
 - ClipX detects the game you're playing and names the clip after it. For apps it doesn't recognize, pick the game yourself.

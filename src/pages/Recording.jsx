@@ -15,6 +15,8 @@ import Select from "@mui/material/Select";
 import Slider from "@mui/material/Slider";
 import TextField from "@mui/material/TextField";
 import CloseIcon from "@mui/icons-material/Close";
+import PauseIcon from "@mui/icons-material/Pause";
+import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 
 import { getOptions } from "./Settings.jsx";
@@ -40,6 +42,12 @@ import {
 
 const MAP_SCREEN_HEIGHT = 170;
 const STATUS_TONES = { ready: "on", error: "error", installing: "busy", starting: "busy" };
+const RECORD_BUTTON_LABELS = {
+  starting: "Starting Recording...",
+  on: "Stop Recording",
+  paused: "Stop Recording",
+  stopping: "Saving Recording...",
+};
 
 function formatHeight(height) {
   return height === 2160 ? "4K" : `${height}p`;
@@ -221,6 +229,9 @@ export default function Recording() {
   const multipleScreens = screens.length > 1;
   const detected = clippingState?.game || null;
   const gameName = detected?.game?.name || detected?.name;
+  const recordingStatus = clippingState?.recordingStatus || null;
+  const recordingActive = recordingStatus === "on" || recordingStatus === "paused";
+  const recordTone = recordingActive ? "on" : recordingStatus ? "busy" : "off";
 
   function updateOption(key, value) {
     setOptions((previous) => ({ ...(previous || {}), [key]: value }));
@@ -290,6 +301,10 @@ export default function Recording() {
     }
   }
 
+  function runRecordingAction(action) {
+    window.clipx?.[action]?.()?.catch((err) => console.error(`Failed to ${action}:`, err));
+  }
+
   function getRole(screen) {
     const roams = follows && enabledIds.size === 1;
     if (!enabledIds.has(screen.id) && !roams) return "Off";
@@ -352,6 +367,27 @@ export default function Recording() {
           </span>
         </div>
         <div className="recording-hero-controls">
+          <div className="record-controls">
+            <Button
+              className={`record-button record-button--${recordTone}`}
+              variant={recordingActive ? "outlined" : "text"}
+              color={recordingActive ? "success" : "inherit"}
+              disabled={Boolean(recordingStatus) && !recordingActive}
+              startIcon={<span className="record-dot" />}
+              onClick={() => runRecordingAction(recordingStatus ? "stopRecording" : "startRecording")}
+            >
+              {RECORD_BUTTON_LABELS[recordingStatus] || "Start Recording"}
+            </Button>
+            {recordingActive && (
+              <IconButton
+                aria-label={recordingStatus === "paused" ? "Resume Recording" : "Pause Recording"}
+                title={recordingStatus === "paused" ? "Resume Recording" : "Pause Recording"}
+                onClick={() => runRecordingAction(recordingStatus === "paused" ? "resumeRecording" : "pauseRecording")}
+              >
+                {recordingStatus === "paused" ? <PlayArrowIcon /> : <PauseIcon />}
+              </IconButton>
+            )}
+          </div>
           <FormControlLabel
             control={
               <Checkbox

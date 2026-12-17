@@ -35,6 +35,7 @@ OBS_DECLARE_MODULE()
 #define CONTIGUOUS_FRAMES (SAMPLE_RATE / 100)
 #define TICKS_PER_SECOND 10000000ULL
 #define NS_PER_SECOND 1000000000ULL
+#define RECORD_LEAD_SECONDS 2
 
 struct loopback_params {
 	DWORD activation_type;
@@ -57,6 +58,8 @@ struct ring {
 	UINT64 end_frame;
 	UINT64 tags[MAX_CHUNKS];
 	int16_t *chunks[MAX_CHUNKS];
+	FILE *record;
+	UINT64 record_second;
 };
 
 struct capture {
@@ -74,6 +77,13 @@ static struct capture *captures = NULL;
 static struct ring **retired = NULL;
 static size_t retired_count = 0;
 static struct ring *mix_ring = NULL;
+static bool recording = false;
+static UINT64 record_first_second = 0;
+static unsigned record_files = 0;
+static char record_dir[4096];
+static SRWLOCK record_lock = SRWLOCK_INIT;
+static HANDLE record_stop = NULL;
+static HANDLE record_thread = NULL;
 
 static UINT64 to_frame(UINT64 time, UINT64 units_per_second)
 {
@@ -102,6 +112,9 @@ static void ring_release(struct ring *ring)
 	if (InterlockedDecrement(&ring->refs) == 0) {
 		for (size_t i = 0; i < MAX_CHUNKS; i++) {
 			free(ring->chunks[i]);
+		}
+		if (ring->record) {
+			fclose(ring->record);
 		}
 		free(ring);
 	}
@@ -240,6 +253,61 @@ static bool write_wav(const char *path, struct ring *ring, UINT64 window, UINT64
 	free(buffer);
 	fclose(file);
 	return true;
+}
+
+static bool write_recent_wav(const char *path, struct ring *ring, UINT64 window, UINT64 *from)
+{
+	UINT64 window_frames = window * CHUNK_FRAMES;
+	UINT64 to = ring->end_frame;
+	UINT64 kept = window_frames > CHUNK_FRAMES ? window_frames - CHUNK_FRAMES : 0;
+	*from = to - ring->start_frame > kept ? to - kept : ring->start_frame;
+	return ring_has_sound(ring, window, *from, to) && write_wav(path, ring, window, *from, to);
+}
+
+static void get_temp_dir(char *out, size_t size)
+{
+	wchar_t temp[MAX_PATH + 1];
+	DWORD length = GetTempPathW(MAX_PATH + 1, temp);
+	if (!length || length > MAX_PATH || !WideCharToMultiByte(CP_UTF8, 0, temp, -1, out, (int)size, NULL, NULL)) {
+		snprintf(out, size, "%s", ".\\");
+	}
+}
+
+static void record_flush(struct ring *ring, bool final)
+{
+	UINT64 window = (UINT64)window_seconds;
+	int16_t *chunk = window ? malloc(CHUNK_SAMPLES * sizeof(int16_t)) : NULL;
+	AcquireSRWLockShared(&ring->lock);
+	UINT64 end = ring->end_frame;
+	ReleaseSRWLockShared(&ring->lock);
+	UINT64 last = !end ? 0 : final ? (end + CHUNK_FRAMES - 1) / CHUNK_FRAMES : end / CHUNK_FRAMES;
+	for (UINT64 second = max(ring->record_second, last > window ? last - window : 0); chunk && second < last; second++) {
+		size_t slot = (size_t)(second % window);
+		bool sound = false;
+		AcquireSRWLockShared(&ring->lock);
+		if (ring->tags[slot] == second + 1) {
+			memcpy(chunk, ring->chunks[slot], CHUNK_SAMPLES * sizeof(int16_t));
+			sound = true;
+		}
+		ReleaseSRWLockShared(&ring->lock);
+		if (sound && !ring->record) {
+			char path[4200];
+			snprintf(path, sizeof(path), "%s/%lu-%u.chunks", record_dir, ring->pid, record_files++);
+			ring->record = os_fopen(path, "wb");
+		}
+		if (sound && ring->record) {
+			fwrite(&second, sizeof(second), 1, ring->record);
+			fwrite(chunk, sizeof(int16_t), CHUNK_SAMPLES, ring->record);
+		}
+	}
+	free(chunk);
+	if (last > ring->record_second) {
+		ring->record_second = last;
+	}
+	if (final && ring->record) {
+		fclose(ring->record);
+		ring->record = NULL;
+	}
 }
 
 static HRESULT STDMETHODCALLTYPE activation_query_interface(IActivateAudioInterfaceCompletionHandler *self, REFIID riid, void **out)
@@ -448,6 +516,9 @@ static void *create(obs_data_t *settings, obs_source_t *source)
 	AcquireSRWLockExclusive(&captures_lock);
 	capture->next = captures;
 	captures = capture;
+	if (recording) {
+		capture->ring->record_second = record_first_second;
+	}
 	ReleaseSRWLockExclusive(&captures_lock);
 	update(capture, settings);
 	return capture;
@@ -477,6 +548,9 @@ static void destroy(void *data)
 			*link = capture->next;
 			break;
 		}
+	}
+	if (recording) {
+		record_flush(capture->ring, true);
 	}
 	prune_retired();
 	struct ring **grown = realloc(retired, (retired_count + 1) * sizeof(*retired));
@@ -747,13 +821,8 @@ static void on_snapshot_request(obs_data_t *request, obs_data_t *response, void 
 static DWORD WINAPI save_thread(void *data)
 {
 	struct save_job *job = data;
-	UINT64 window_frames = job->window * CHUNK_FRAMES;
-	wchar_t temp[MAX_PATH + 1];
 	char temp_utf8[MAX_PATH * 4], dir[4096], path[4200];
-	DWORD temp_length = GetTempPathW(MAX_PATH + 1, temp);
-	if (!temp_length || temp_length > MAX_PATH || !WideCharToMultiByte(CP_UTF8, 0, temp, -1, temp_utf8, sizeof(temp_utf8), NULL, NULL)) {
-		snprintf(temp_utf8, sizeof(temp_utf8), "%s", ".\\");
-	}
+	get_temp_dir(temp_utf8, sizeof(temp_utf8));
 	snprintf(dir, sizeof(dir), "%sclipx-app-audio-%llu", temp_utf8, job->saved_frame);
 	os_mkdir(dir);
 	snprintf(path, sizeof(path), "%s/index.json", dir);
@@ -763,20 +832,17 @@ static DWORD WINAPI save_thread(void *data)
 		fprintf(index, "{\"sampleRate\":%d,\"savedFrame\":%llu,\"captures\":[", SAMPLE_RATE, job->saved_frame);
 		for (size_t i = 0; i <= job->count; i++) {
 			struct ring *ring = i < job->count ? job->rings[i] : job->mix;
-			UINT64 to = ring->end_frame;
-			UINT64 kept = window_frames > CHUNK_FRAMES ? window_frames - CHUNK_FRAMES : 0;
-			UINT64 from = to - ring->start_frame > kept ? to - kept : ring->start_frame;
-			bool sound = ring_has_sound(ring, job->window, from, to);
+			UINT64 from = 0;
 
 			if (i < job->count) {
 				snprintf(path, sizeof(path), "%s/%lu-%zu.wav", dir, ring->pid, i);
-				if (sound && write_wav(path, ring, job->window, from, to)) {
+				if (write_recent_wav(path, ring, job->window, &from)) {
 					fprintf(index, "%s{\"pid\":%lu,\"file\":\"%lu-%zu.wav\",\"startFrame\":%llu}", written++ ? "," : "", ring->pid,
 						ring->pid, i, from);
 				}
 			} else {
 				snprintf(path, sizeof(path), "%s/mix.wav", dir);
-				if (sound && write_wav(path, ring, job->window, from, to)) {
+				if (write_recent_wav(path, ring, job->window, &from)) {
 					fprintf(index, "],\"mix\":{\"file\":\"mix.wav\",\"startFrame\":%llu}}\n", from);
 				} else {
 					fprintf(index, "],\"mix\":null}\n");
@@ -819,6 +885,94 @@ static void save_audio(void)
 	} else {
 		free_job(job);
 	}
+}
+
+static DWORD WINAPI record_thread_main(void *data)
+{
+	UNUSED_PARAMETER(data);
+	while (WaitForSingleObject(record_stop, 1000) == WAIT_TIMEOUT) {
+		AcquireSRWLockExclusive(&captures_lock);
+		for (struct capture *capture = captures; capture; capture = capture->next) {
+			record_flush(capture->ring, false);
+		}
+		ReleaseSRWLockExclusive(&captures_lock);
+	}
+	return 0;
+}
+
+static void stop_record_thread(void)
+{
+	if (record_thread) {
+		SetEvent(record_stop);
+		WaitForSingleObject(record_thread, INFINITE);
+		CloseHandle(record_thread);
+		CloseHandle(record_stop);
+		record_thread = record_stop = NULL;
+	}
+}
+
+static void on_start_recording_request(obs_data_t *request, obs_data_t *response, void *data)
+{
+	UNUSED_PARAMETER(request);
+	UNUSED_PARAMETER(data);
+	AcquireSRWLockExclusive(&record_lock);
+	AcquireSRWLockExclusive(&captures_lock);
+	if (!recording) {
+		char temp[MAX_PATH * 4];
+		UINT64 now = now_frame();
+		get_temp_dir(temp, sizeof(temp));
+		snprintf(record_dir, sizeof(record_dir), "%sclipx-app-audio-rec-%llu", temp, now);
+		os_mkdir(record_dir);
+		record_first_second = now / CHUNK_FRAMES - RECORD_LEAD_SECONDS;
+		record_files = 0;
+		for (struct capture *capture = captures; capture; capture = capture->next) {
+			capture->ring->record_second = record_first_second;
+		}
+		recording = true;
+		record_stop = CreateEvent(NULL, TRUE, FALSE, NULL);
+		record_thread = CreateThread(NULL, 0, record_thread_main, NULL, 0, NULL);
+	}
+	ReleaseSRWLockExclusive(&captures_lock);
+	obs_data_set_string(response, "dir", record_dir);
+	ReleaseSRWLockExclusive(&record_lock);
+}
+
+static void on_stop_recording_request(obs_data_t *request, obs_data_t *response, void *data)
+{
+	UNUSED_PARAMETER(request);
+	UNUSED_PARAMETER(data);
+	AcquireSRWLockExclusive(&record_lock);
+	if (recording) {
+		stop_record_thread();
+		AcquireSRWLockExclusive(&captures_lock);
+		for (struct capture *capture = captures; capture; capture = capture->next) {
+			record_flush(capture->ring, true);
+		}
+		recording = false;
+		ReleaseSRWLockExclusive(&captures_lock);
+
+		UINT64 window = (UINT64)window_seconds;
+		UINT64 from = 0;
+		char path[4200];
+		struct ring *mix = ring_freeze(mix_ring, window);
+		snprintf(path, sizeof(path), "%s/mix.wav", record_dir);
+		bool has_mix = write_recent_wav(path, mix, window, &from);
+		ring_release(mix);
+
+		snprintf(path, sizeof(path), "%s/index.json", record_dir);
+		FILE *index = os_fopen(path, "wb");
+		if (index) {
+			if (has_mix) {
+				fprintf(index, "{\"sampleRate\":%d,\"mix\":{\"file\":\"mix.wav\",\"startFrame\":%llu}}\n", SAMPLE_RATE, from);
+			} else {
+				fprintf(index, "{\"sampleRate\":%d,\"mix\":null}\n", SAMPLE_RATE);
+			}
+			fclose(index);
+		}
+		obs_data_set_string(response, "dir", record_dir);
+		blog(LOG_INFO, "[clipx-process-audio] Saved the app audio for a recording");
+	}
+	ReleaseSRWLockExclusive(&record_lock);
 }
 
 static void start_buffering(void)
@@ -881,6 +1035,8 @@ void obs_module_post_load(void)
 		return;
 	}
 	obs_websocket_vendor_register_request(vendor, "SnapshotAudio", on_snapshot_request, NULL);
+	obs_websocket_vendor_register_request(vendor, "StartRecordingAudio", on_start_recording_request, NULL);
+	obs_websocket_vendor_register_request(vendor, "StopRecordingAudio", on_stop_recording_request, NULL);
 	watch_stop = CreateEvent(NULL, TRUE, FALSE, NULL);
 	devices_changed = CreateEvent(NULL, FALSE, FALSE, NULL);
 	watch_thread = CreateThread(NULL, 0, watch_thread_main, NULL, 0, NULL);
@@ -892,6 +1048,7 @@ void obs_module_unload(void)
 	obs_frontend_remove_event_callback(on_frontend_event, NULL);
 	free_job(snapshot);
 	snapshot = NULL;
+	stop_record_thread();
 	if (watch_thread) {
 		SetEvent(watch_stop);
 		WaitForSingleObject(watch_thread, INFINITE);

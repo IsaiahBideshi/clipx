@@ -2,10 +2,12 @@ import { spawn } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { Readable } from "stream";
+import { pipeline } from "stream/promises";
 import ffmpegPath from "ffmpeg-static";
 
 import { resolveFfmpegPath } from "../utils/ffmpeg.js";
-import { APP_SAMPLE_RATE, findOffset, mixAppTrack, parseDuration, readWav, writeWav } from "../utils/appTracks.js";
+import { APP_CHANNELS, APP_SAMPLE_RATE, AUDIBLE_LEVEL, findOffset, getMediaSegments, mixAppTrack, parseDuration, readChunkedTrack, readWav, writeWav } from "../utils/appTracks.js";
 
 const FFMPEG = resolveFfmpegPath(ffmpegPath);
 const ANALYSIS_RATE = 8000;
@@ -13,12 +15,14 @@ const SEARCH_SECONDS = 5;
 const ALIGN_SECONDS = 30;
 const MIN_CORRELATION = 0.5;
 
-function runFfmpeg(args, { allowFailure = false } = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(FFMPEG, ["-hide_banner", ...args], { windowsHide: true });
-    try {
-      os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
-    } catch {}
+function runFfmpeg(args, { allowFailure = false, input = null } = {}) {
+  const child = spawn(FFMPEG, ["-hide_banner", ...args], { windowsHide: true });
+  try {
+    os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+  } catch {}
+  const feeding = input ? pipeline(Readable.from(input), child.stdin) : Promise.resolve();
+  feeding.catch(() => {});
+  const done = new Promise((resolve, reject) => {
     const chunks = [];
     let errors = "";
     child.stdout.on("data", (chunk) => chunks.push(chunk));
@@ -34,6 +38,24 @@ function runFfmpeg(args, { allowFailure = false } = {}) {
       }
     });
   });
+  return done.then(async (result) => {
+    await feeding;
+    return result;
+  });
+}
+
+const ENCODE_ARGS = ["-c:a", "aac", "-aac_coder", "fast", "-b:a", "160k"];
+
+async function encodeChunkedTrack(files, segments, outputPath) {
+  let audible = false;
+  async function* blocks() {
+    for await (const block of readChunkedTrack(files, segments)) {
+      audible ||= block.some((value) => Math.abs(value) >= AUDIBLE_LEVEL);
+      yield Buffer.from(block.buffer, block.byteOffset, block.byteLength);
+    }
+  }
+  await runFfmpeg(["-loglevel", "error", "-y", "-f", "s16le", "-ar", String(APP_SAMPLE_RATE), "-ac", String(APP_CHANNELS), "-i", "pipe:0", ...ENCODE_ARGS, outputPath], { input: blocks() });
+  return audible;
 }
 
 async function decodeMono(input, stream, from = null, seconds = null) {
@@ -56,20 +78,24 @@ function groupCaptures(captures, apps, game) {
   return [...groups.values()].sort((a, b) => (a.kind === "game" ? -1 : b.kind === "game" ? 1 : a.name.localeCompare(b.name)));
 }
 
-async function findClipStart(clipPath, mixPath, mixStartFrame, clipEndFrame, duration) {
+async function findClipStart(clipPath, mixPath, mixStartFrame, clipEndFrame, duration, pauses) {
   const ratio = APP_SAMPLE_RATE / ANALYSIS_RATE;
   const source = await decodeMono(mixPath, "0:a:0");
   const expected = Math.round((mixStartFrame - (clipEndFrame - duration * APP_SAMPLE_RATE)) / ratio);
   const range = SEARCH_SECONDS * ANALYSIS_RATE;
 
+  const lastResume = Math.max(0, ...pauses.map((pause) => pause.to).filter((to) => to < clipEndFrame));
+  const unpausedSeconds = lastResume ? (clipEndFrame - lastResume) / APP_SAMPLE_RATE : duration;
   let match = { offset: expected, correlation: 0 };
-  if (duration > ALIGN_SECONDS * 2) {
-    const from = Math.floor(duration - ALIGN_SECONDS);
+  if (duration > ALIGN_SECONDS * 2 || unpausedSeconds < duration) {
+    const from = Math.max(0, Math.ceil(duration - Math.min(ALIGN_SECONDS, unpausedSeconds)));
     const shift = from * ANALYSIS_RATE;
-    const tail = findOffset(source, await decodeMono(clipPath, "0:a:0", from, ALIGN_SECONDS), ANALYSIS_RATE, expected - shift, range);
-    match = { offset: tail.offset + shift, correlation: tail.correlation };
+    if (from < duration) {
+      const tail = findOffset(source, await decodeMono(clipPath, "0:a:0", from, duration - from), ANALYSIS_RATE, expected - shift, range);
+      match = { offset: tail.offset + shift, correlation: tail.correlation };
+    }
   }
-  if (match.correlation < MIN_CORRELATION) {
+  if (match.correlation < MIN_CORRELATION && unpausedSeconds >= duration) {
     match = findOffset(source, await decodeMono(clipPath, "0:a:0"), ANALYSIS_RATE, expected, range);
   }
 
@@ -81,9 +107,13 @@ async function findClipStart(clipPath, mixPath, mixStartFrame, clipEndFrame, dur
   return mixStartFrame - match.offset * ratio;
 }
 
-export async function buildAppTracks({ clipPath, dumpDir, clipEndFrame, apps, game, firstIndex, outputPath }) {
+export async function buildAppTracks({ clipPath, dumpDir, clipEndFrame, pauses = [], apps, game, firstIndex, outputPath }) {
   const index = JSON.parse(await fs.promises.readFile(path.join(dumpDir, "index.json"), "utf8"));
-  if (!index.mix || !index.captures?.length) {
+  const chunked = !index.captures;
+  const entries = chunked
+    ? (await fs.promises.readdir(dumpDir)).filter((file) => file.endsWith(".chunks")).map((file) => ({ pid: Number.parseInt(file, 10), file }))
+    : index.captures;
+  if (!index.mix || !entries.length) {
     return [];
   }
 
@@ -93,27 +123,41 @@ export async function buildAppTracks({ clipPath, dumpDir, clipEndFrame, apps, ga
     throw new Error("Couldn't read the clip's duration.");
   }
   const clipFrames = Math.round(duration * APP_SAMPLE_RATE);
-  const clipStartFrame = await findClipStart(clipPath, path.join(dumpDir, index.mix.file), index.mix.startFrame, clipEndFrame, duration);
+  const clipStartFrame = await findClipStart(clipPath, path.join(dumpDir, index.mix.file), index.mix.startFrame, clipEndFrame, duration, pauses);
+  const segments = getMediaSegments(clipStartFrame, clipFrames, pauses);
 
   const tracks = [];
-  for (const group of groupCaptures(index.captures, apps, game)) {
-    const captures = [];
-    for (const capture of group.captures) {
-      const { samples } = readWav(await fs.promises.readFile(path.join(dumpDir, capture.file)));
-      captures.push({ samples, startFrame: capture.startFrame });
+  const groups = groupCaptures(entries, apps, game);
+  if (chunked) {
+    const audible = await Promise.all(groups.map((group, i) => encodeChunkedTrack(
+      group.captures.map((capture) => path.join(dumpDir, capture.file)),
+      segments,
+      path.join(dumpDir, `track-${i}.m4a`),
+    )));
+    groups.forEach((group, i) => {
+      if (audible[i]) {
+        tracks.push({ index: firstIndex + tracks.length, name: group.name, kind: group.kind, exe: group.exe, file: path.join(dumpDir, `track-${i}`) });
+      }
+    });
+  } else {
+    for (const group of groups) {
+      const captures = [];
+      for (const capture of group.captures) {
+        const { samples } = readWav(await fs.promises.readFile(path.join(dumpDir, capture.file)));
+        captures.push({ samples, startFrame: capture.startFrame });
+      }
+      const samples = mixAppTrack(captures, segments);
+      if (samples) {
+        const file = path.join(dumpDir, `track-${tracks.length}`);
+        await fs.promises.writeFile(`${file}.wav`, writeWav(samples));
+        tracks.push({ index: firstIndex + tracks.length, name: group.name, kind: group.kind, exe: group.exe, file });
+      }
     }
-    const samples = mixAppTrack(captures, clipStartFrame, clipFrames);
-    if (samples) {
-      const file = path.join(dumpDir, `track-${tracks.length}`);
-      await fs.promises.writeFile(`${file}.wav`, writeWav(samples));
-      tracks.push({ index: firstIndex + tracks.length, name: group.name, kind: group.kind, exe: group.exe, file });
-    }
+    await Promise.all(tracks.map((track) => runFfmpeg(["-loglevel", "error", "-y", "-i", `${track.file}.wav`, ...ENCODE_ARGS, `${track.file}.m4a`])));
   }
   if (!tracks.length) {
     return [];
   }
-
-  await Promise.all(tracks.map((track) => runFfmpeg(["-loglevel", "error", "-y", "-i", `${track.file}.wav`, "-c:a", "aac", "-aac_coder", "fast", "-b:a", "160k", `${track.file}.m4a`])));
 
   const existing = firstIndex - 1;
   await runFfmpeg([
