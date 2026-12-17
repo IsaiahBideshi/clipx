@@ -112,7 +112,7 @@ Each recorder runs from `userData/obs/recorders/<key>/` with junctions to the sh
 
 ### Screen recordings
 
-The Recording page's **Start Recording** button (`clipping:start-recording` / `clipping:stop-recording`) records the screen for as long as the user wants. Its dot is red when idle, yellow while starting or saving, and green and outlined while recording, with a pause/resume button next to it (`clipping:pause-recording` / `clipping:resume-recording`). The state is `recordingStatus` in the clipping state: `starting`, `on`, `paused`, `stopping`.
+The Recording page's **Start Recording** button (`clipping:start-recording` / `clipping:stop-recording`) records the screen for as long as the user wants. Its dot is red when idle, yellow while starting or saving, and green and outlined while recording, with a pause/resume button next to it (`clipping:pause-recording` / `clipping:resume-recording`). The state is `recordingStatus` in the clipping state: `starting`, `on`, `paused`, `stopping`. The status pill says "Clipping" only while `clipping` (clipping is on) and no recording is going; otherwise it says "Recording", including while a recording finishes saving with clipping off.
 
 - It doesn't start its own OBS: `startRecording` in `obsService.js` sends `StartRecord` to every running recorder, which in Advanced output mode shares the replay buffer's encoder, so a recording costs no extra encoding. Each recorder's file goes to its staging folder; `stopRecording` sends `StopRecord` and waits for each recorder's `RecordStateChanged` stopped event (up to 2 minutes), whose `outputPath` is the finished file.
 - With clipping off, starting a recording sets `recordingWanted`, which makes `normalizeOptions` turn OBS on without the hotkey (`clipping` is false, `enabled` is true). When the recording is saved, `releaseRecorders` turns OBS off again.
@@ -291,4 +291,4 @@ A version with a pre-release part (e.g. `1.3.0-beta.1`) is published as a GitHub
 
 ### Announcements
 
-To show a one-time how-to after an update, add a `# vX.Y.Z Title` section to `ANNOUNCEMENTS.md`; its body runs until the next `# vX.Y.Z` heading. It shows at the top of the post-update changelog popup for users updating from an older version to that version or later. Fresh installs don't see it.
+To show a one-time how-to after an update, add a `# vX.Y.Z Title` section to `ANNOUNCEMENTS.md`; its body runs until the next `# vX.Y.Z` heading. It shows at the top of the post-update changelog popup for users updating from an older version to that version or later. Fresh installs don't see it. The popup only opens when the running version is newer than the last one seen (`clipx:lastSeenChangelogVersion` in `auth-storage.json`, which dev builds share with the installed app), so running an older build doesn't open it.

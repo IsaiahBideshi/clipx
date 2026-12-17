@@ -8,8 +8,10 @@ export function getClippingStatusLabel(state) {
       return state.progress >= 100 ? "Installing OBS..." : `Downloading OBS... ${state.progress || 0}%`;
     case "starting":
       return "Starting OBS...";
-    case "ready":
-      return state.recordings?.length > 1 ? `Recording · ${describeRecorders(state.recordings)}` : "Recording";
+    case "ready": {
+      const label = state.clipping && !state.recordingStatus ? "Clipping" : "Recording";
+      return state.recordings?.length > 1 ? `${label} · ${describeRecorders(state.recordings)}` : label;
+    }
     case "error":
       return state.message || "Clipping failed to start.";
     default:

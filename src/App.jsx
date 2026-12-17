@@ -16,6 +16,7 @@ import Login from "./pages/login.jsx";
 import NavBar from "./components/NavBar.jsx";
 import MenuBar from "./components/MenuBar.jsx";
 import ChangelogModal from "./components/ChangelogModal.jsx";
+import { compareVersions } from "./components/ChangelogPanel.jsx";
 import changelog from "../CHANGELOG.md?raw";
 import announcements from "../ANNOUNCEMENTS.md?raw";
 import { getNewAnnouncements } from "./lib/announcements.js";
@@ -129,12 +130,14 @@ export default function App() {
 
     const lastSeen = await window.clipx?.authStorageGet?.(LAST_SEEN_CHANGELOG_KEY);
 
-    if (lastSeen && lastSeen !== version) {
-      setUpdateChangelog({ version, fromVersion: lastSeen });
+    if (!lastSeen) {
+      await window.clipx?.authStorageSet?.(LAST_SEEN_CHANGELOG_KEY, version);
       return;
     }
 
-    await window.clipx?.authStorageSet?.(LAST_SEEN_CHANGELOG_KEY, version);
+    if (compareVersions(version, lastSeen) > 0) {
+      setUpdateChangelog({ version, fromVersion: lastSeen });
+    }
   }
 
   function handleCloseUpdateChangelog() {
