@@ -1,5 +1,6 @@
 import './settings.css';
 import './recording.css';
+import '../components/clipgrid.css';
 
 import { useEffect, useRef, useState } from "react";
 import Autocomplete from "@mui/material/Autocomplete";
@@ -21,6 +22,7 @@ import { getOptions } from "./Settings.jsx";
 import { useAuthSession } from "../lib/authSession.js";
 import { toAccelerator } from "../lib/hotkeys.js";
 import { getClippingStatusLabel, useClippingState } from "../lib/clippingState.js";
+import { useBackdropClose, useEscapeKey } from "../lib/modalClose.js";
 import TrackIcon from "../components/TrackIcon.jsx";
 import {
   MAX_BITRATE_MBPS,
@@ -92,6 +94,131 @@ function GameSearch({ value = null, autoFocus = false, onChange, onBlur }) {
       onBlur={onBlur}
       renderInput={(params) => <TextField {...params} autoFocus={autoFocus} label="Search games" />}
     />
+  );
+}
+
+function GameAssignmentsDialog({ onClose }) {
+  const [assignments, setAssignments] = useState([]);
+  const [runningApps, setRunningApps] = useState(null);
+  const [draft, setDraft] = useState(null);
+
+  useEscapeKey(onClose, true);
+  const backdropProps = useBackdropClose(onClose, true);
+
+  useEffect(() => {
+    window.clipx?.listGameAssignments?.()
+      .then(setAssignments)
+      .catch((err) => console.error("Failed to load game assignments:", err));
+  }, []);
+
+  function loadRunningApps() {
+    window.clipx?.listRunningApps?.()
+      .then(setRunningApps)
+      .catch((err) => {
+        console.error("Failed to list running apps:", err);
+        setRunningApps([]);
+      });
+  }
+
+  function startDraft() {
+    setDraft({ game: null, exe: "" });
+    loadRunningApps();
+  }
+
+  async function updateDraft(change) {
+    const next = { ...draft, ...change };
+    setDraft(next);
+    if (!next.game?.id || !next.exe) {
+      return;
+    }
+
+    const updated = await window.clipx.assignGame(next.exe, { id: next.game.id, name: next.game.name, image: next.game.image })
+      .catch((err) => {
+        console.error("Failed to assign the game:", err);
+        return null;
+      });
+    if (updated) {
+      setAssignments(updated);
+      setDraft(null);
+    }
+  }
+
+  async function removeAssignment(exe) {
+    const updated = await window.clipx.removeGameAssignment(exe).catch((err) => {
+      console.error("Failed to remove the game assignment:", err);
+      return null;
+    });
+    if (updated) {
+      setAssignments(updated);
+    }
+  }
+
+  return (
+    <div className="delete-modal" {...backdropProps}>
+      <div className="delete-modal-content game-assignments-modal" role="dialog" aria-modal="true" aria-labelledby="game-assignments-title">
+        <h3 id="game-assignments-title">Assigned games</h3>
+        <div className="game-assignments-row game-assignments-head">
+          <span>#</span>
+          <span>Game</span>
+          <span>Process</span>
+        </div>
+        <div className="game-assignments-list">
+          {assignments.map((assignment, index) => (
+            <div className="game-assignments-row" key={assignment.exe}>
+              <span>{index + 1}</span>
+              <span className="game-assignments-cell" title={assignment.game?.name}>{assignment.game?.name}</span>
+              <span className="app-option game-assignments-process" title={assignment.exe}>
+                <TrackIcon kind="app" exe={assignment.exe} />
+                <span className="game-assignments-cell">{assignment.exe}</span>
+              </span>
+              <IconButton size="small" aria-label={`Remove ${assignment.exe}`} onClick={() => removeAssignment(assignment.exe)}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </div>
+          ))}
+          {draft && (
+            <div className="game-assignments-row">
+              <span>{assignments.length + 1}</span>
+              <GameSearch autoFocus value={draft.game} onChange={(game) => updateDraft({ game })} />
+              <FormControl size="small" fullWidth>
+                <InputLabel id="assign-app-label">Running app</InputLabel>
+                <Select
+                  labelId="assign-app-label"
+                  label="Running app"
+                  value={draft.exe}
+                  onOpen={loadRunningApps}
+                  onChange={(event) => updateDraft({ exe: event.target.value })}
+                >
+                  {runningApps === null && <MenuItem disabled value="">Loading...</MenuItem>}
+                  {(runningApps || []).map((runningApp) => (
+                    <MenuItem key={runningApp.exe} value={runningApp.exe}>
+                      <span className="app-option"><TrackIcon kind="app" exe={runningApp.exe} />{runningApp.exe} · {runningApp.title}</span>
+                    </MenuItem>
+                  ))}
+                  {draft.exe && !runningApps?.some((runningApp) => runningApp.exe === draft.exe) && (
+                    <MenuItem value={draft.exe}>
+                      <span className="app-option"><TrackIcon kind="app" exe={draft.exe} />{draft.exe}</span>
+                    </MenuItem>
+                  )}
+                </Select>
+              </FormControl>
+              <IconButton size="small" aria-label="Cancel" onClick={() => setDraft(null)}>
+                <CloseIcon fontSize="small" />
+              </IconButton>
+            </div>
+          )}
+          {!assignments.length && !draft && (
+            <p className="card-copy game-assignments-empty">
+              No games assigned. Add one for a game that's running under an app ClipX doesn't recognize.
+            </p>
+          )}
+        </div>
+        <div className="game-assignments-actions">
+          <button className="cancel-button" onClick={onClose}>Close</button>
+          <button className="rename-button" disabled={Boolean(draft)} onClick={startDraft}>Add new</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -204,10 +331,7 @@ export default function Recording() {
   const [options, setOptions] = useState();
   const [capturingHotkey, setCapturingHotkey] = useState(false);
   const [changingGame, setChangingGame] = useState(false);
-  const [assignments, setAssignments] = useState([]);
-  const [runningApps, setRunningApps] = useState(null);
-  const [assignExe, setAssignExe] = useState("");
-  const [assignGame, setAssignGame] = useState(null);
+  const [showingAssignments, setShowingAssignments] = useState(false);
   const loadedRef = useRef(false);
   const clippingState = useClippingState();
   const { session, loading: authLoading } = useAuthSession();
@@ -251,44 +375,6 @@ export default function Recording() {
       console.error("Failed to save options:", err);
     });
   }, [options]);
-
-  useEffect(() => {
-    window.clipx?.listGameAssignments?.()
-      .then(setAssignments)
-      .catch((err) => console.error("Failed to load game assignments:", err));
-  }, []);
-
-  function loadRunningApps() {
-    window.clipx?.listRunningApps?.()
-      .then(setRunningApps)
-      .catch((err) => {
-        console.error("Failed to list running apps:", err);
-        setRunningApps([]);
-      });
-  }
-
-  async function assignSelectedGame() {
-    const updated = await window.clipx.assignGame(assignExe, { id: assignGame.id, name: assignGame.name, image: assignGame.image })
-      .catch((err) => {
-        console.error("Failed to assign the game:", err);
-        return null;
-      });
-    if (updated) {
-      setAssignments(updated);
-      setAssignExe("");
-      setAssignGame(null);
-    }
-  }
-
-  async function removeAssignment(exe) {
-    const updated = await window.clipx.removeGameAssignment(exe).catch((err) => {
-      console.error("Failed to remove the game assignment:", err);
-      return null;
-    });
-    if (updated) {
-      setAssignments(updated);
-    }
-  }
 
   function getRole(screen) {
     const roams = follows && enabledIds.size === 1;
@@ -475,7 +561,12 @@ export default function Recording() {
         </section>
 
         <section className="settings-card recording-card--wide">
-          <h4>Game detection</h4>
+          <div className="recording-card-header">
+            <h4>Game detection</h4>
+            <Button size="small" disabled={!recording.clipDetectGame} onClick={() => setShowingAssignments(true)}>
+              Assigned games
+            </Button>
+          </div>
           <div className="recording-row">
             <FormControlLabel
               control={
@@ -511,50 +602,6 @@ export default function Recording() {
             ) : (
               <p className="card-copy">No game detected yet.</p>
             )
-          )}
-          {recording.clipDetectGame && (
-            <>
-              <p className="audio-track-name game-assignments-title">Assigned apps</p>
-              {assignments.map((assignment) => (
-                <div className="game-assignment" key={assignment.exe}>
-                  <div>
-                    <p className="audio-track-name">{assignment.game?.name}</p>
-                    <p className="audio-track-detail">{assignment.exe}</p>
-                  </div>
-                  <IconButton size="small" aria-label={`Remove ${assignment.exe}`} onClick={() => removeAssignment(assignment.exe)}>
-                    <CloseIcon fontSize="small" />
-                  </IconButton>
-                </div>
-              ))}
-              <div className="recording-row">
-                <FormControl size="small" sx={{ minWidth: 260 }}>
-                  <InputLabel id="assign-app-label">Running app</InputLabel>
-                  <Select
-                    labelId="assign-app-label"
-                    label="Running app"
-                    value={assignExe}
-                    onOpen={loadRunningApps}
-                    onChange={(event) => setAssignExe(event.target.value)}
-                  >
-                    {runningApps === null && <MenuItem disabled value="">Loading...</MenuItem>}
-                    {(runningApps || []).map((runningApp) => (
-                      <MenuItem key={runningApp.exe} value={runningApp.exe}>
-                        <span className="app-option"><TrackIcon kind="app" exe={runningApp.exe} />{runningApp.exe} · {runningApp.title}</span>
-                      </MenuItem>
-                    ))}
-                    {assignExe && !runningApps?.some((runningApp) => runningApp.exe === assignExe) && (
-                      <MenuItem value={assignExe}>
-                        <span className="app-option"><TrackIcon kind="app" exe={assignExe} />{assignExe}</span>
-                      </MenuItem>
-                    )}
-                  </Select>
-                </FormControl>
-                <GameSearch value={assignGame} onChange={setAssignGame} />
-                <Button size="small" variant="outlined" disabled={!assignExe || !assignGame?.id} onClick={assignSelectedGame}>
-                  Assign
-                </Button>
-              </div>
-            </>
           )}
         </section>
 
@@ -603,6 +650,7 @@ export default function Recording() {
       </div>
 
       <p className="card-copy recording-credit">Recording powered by OBS Studio (GPLv2).</p>
+      {showingAssignments && <GameAssignmentsDialog onClose={() => setShowingAssignments(false)} />}
     </div>
   );
 }
