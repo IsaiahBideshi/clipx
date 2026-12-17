@@ -12,7 +12,7 @@ if (isDev) {
 
 export function getStoredOptions() {
   try {
-    const data = fs.readFileSync(path.join(app.getPath("appData"), "clipx", "options.json"), "utf-8");
+    const data = fs.readFileSync(path.join(app.getPath("userData"), "options.json"), "utf-8");
     return data.trim() ? JSON.parse(data) : {};
   } catch (error) {
     if (error?.code !== "ENOENT") {

@@ -136,7 +136,7 @@ async function writeLogsZip() {
       await fs.promises.copyFile(path.join(getLogsDir(), name), path.join(stagingDir, name)).catch(() => {});
     }
 
-    const optionsPath = path.join(app.getPath("appData"), "clipx", "options.json");
+    const optionsPath = path.join(app.getPath("userData"), "options.json");
     await copyRedacted(optionsPath, path.join(stagingDir, "options.json")).catch(() => {});
 
     const recordersDir = path.join(app.getPath("userData"), "obs", "recorders");

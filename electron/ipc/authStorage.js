@@ -7,7 +7,7 @@ let storageQueue = Promise.resolve();
 const SESSION_EXPIRY_LEEWAY_MS = 30_000;
 
 function getAuthStoragePath() {
-  return path.join(app.getPath("appData"), "clipx", "auth-storage.json");
+  return path.join(app.getPath("userData"), "auth-storage.json");
 }
 
 async function readAuthStorage() {

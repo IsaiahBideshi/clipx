@@ -10,7 +10,7 @@ import { rename } from "fs/promises";
 import { resolveFfmpegPath } from "../utils/ffmpeg.js";
 import { STREAM_COPY_BITRATE, renderStreamCopy } from "../utils/streamCopy.js";
 import { uploadClipFiles, deleteClipBlobs } from "../utils/clipUpload.js";
-import { getIndexedClipData, setIndexedClipMetadata, markIndexedClipMissing, getWatchedRootForPath, upsertIndexedClip, getCachedThumbnailPath, getClipGroup, moveSavedClipOriginal, isIndexedClipNew } from "./clipIndexService.js";
+import { getIndexedClipData, setIndexedClipMetadata, markIndexedClipMissing, getWatchedRootForPath, upsertIndexedClip, getCachedThumbnailPath, getClipGroup, moveSavedClipOriginal, isIndexedClipNew, getLegacyClipDataPath } from "./clipIndexService.js";
 import { CLIP_MANIFEST_NAME, getManifestFile, keepManifestFile, removeManifestFile, renameManifestFile } from "../utils/clipManifest.js";
 import { renderClipSegment, killOnAbort } from "../utils/clipRender.js";
 import { copyScreenAudio } from "../utils/screenAudio.js";
@@ -26,7 +26,6 @@ export class ClipServiceError extends Error {
   }
 }
 
-const CLIPS_DATA_FILE = "clipsData.json";
 const uploadApi = {
   base: (process.env.VITE_DATABASE_URL || "https://clipx.bideshi.tech").replace(/\/+$/, ""),
   getToken: getSupabaseAccessToken,
@@ -106,7 +105,7 @@ async function renderUpscaledClipSegment4K(videoPath, startTime, endTime, output
 }
 
 async function getClipDataFromDir(clipDir) {
-  const clipDataPath = path.join(app.getPath("appData"), CLIPS_DATA_FILE);
+  const clipDataPath = getLegacyClipDataPath();
   try {
     const raw = await fs.promises.readFile(clipDataPath, "utf-8");
     if (!raw.trim()) {
@@ -136,7 +135,7 @@ async function getClipDataFromDir(clipDir) {
 }
 
 async function saveClipData(clipDir, clipEntry) {
-  const clipDataPath = path.join(app.getPath("appData"), CLIPS_DATA_FILE);
+  const clipDataPath = getLegacyClipDataPath();
   const clipsData = await getClipDataFromDir(clipDir);
 
   if (!Array.isArray(clipsData.clips)) {
@@ -657,7 +656,7 @@ export async function keepClipScreen(clipPath, screen) {
 
 function getThumbnailPath(clipPath) {
   const thumbsDir = clipPath.toLowerCase().includes("clipx videos") ? "saved clips thumbs" : "thumbs";
-  return path.join(app.getPath("appData"), "clipx", thumbsDir, `${path.basename(clipPath, path.extname(clipPath))}.jpg`);
+  return path.join(app.getPath("userData"), thumbsDir, `${path.basename(clipPath, path.extname(clipPath))}.jpg`);
 }
 
 async function deleteClipFile(clipPath) {
@@ -685,7 +684,7 @@ async function deleteClipFile(clipPath) {
     markIndexedClipMissing(clipPath, { emitChange: true });
     const clipsData = await getClipDataFromDir(clipDir);
     const updatedClips = clipsData.clips.filter((item) => item.path !== clipPath);
-    await fs.promises.writeFile(path.join(app.getPath("appData"), CLIPS_DATA_FILE), JSON.stringify({ clips: updatedClips }, null, 2), "utf-8");
+    await fs.promises.writeFile(getLegacyClipDataPath(), JSON.stringify({ clips: updatedClips }, null, 2), "utf-8");
   } catch (error) {
     console.error(`Failed to delete clip at ${clipPath}:`, error);
     throw new Error(`Failed to delete clip: ${error.message}`);

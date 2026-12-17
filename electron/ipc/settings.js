@@ -43,7 +43,7 @@ function setLaunchAtStartupEnabled(openAtLogin) {
 
 export function registerSettingsIpcHandlers() {
   ipcMain.handle("get-taglist", async () => {
-    const taglistPath = path.join(app.getPath("appData"), "clipx", "taglist.json");
+    const taglistPath = path.join(app.getPath("userData"), "taglist.json");
 
     try {
       const data = await fs.promises.readFile(taglistPath, "utf-8");
@@ -62,7 +62,7 @@ export function registerSettingsIpcHandlers() {
   });
 
   ipcMain.handle("save-taglist", async (_event, taglist) => {
-    const taglistPath = path.join(app.getPath("appData"), "clipx", "taglist.json");
+    const taglistPath = path.join(app.getPath("userData"), "taglist.json");
 
     try {
       const appDataDir = path.dirname(taglistPath);
@@ -108,7 +108,7 @@ export function registerSettingsIpcHandlers() {
   });
 
   ipcMain.handle("get-options", async () => {
-    const optionsPath = path.join(app.getPath("appData"), "clipx", "options.json");
+    const optionsPath = path.join(app.getPath("userData"), "options.json");
 
     try {
       const data = await fs.promises.readFile(optionsPath, "utf-8");
@@ -127,7 +127,7 @@ export function registerSettingsIpcHandlers() {
   });
 
   ipcMain.handle("save-options", async (_event, options) => {
-    const optionsPath = path.join(app.getPath("appData"), "clipx", "options.json");
+    const optionsPath = path.join(app.getPath("userData"), "options.json");
 
     try {
       let previousClipsFolder = null;
