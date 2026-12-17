@@ -29,8 +29,12 @@ function normalizeStoredPath(input) {
   return path.normalize(String(input || ""));
 }
 
+export function getLegacyClipDataPath() {
+  return path.join(app.getPath(app.isPackaged ? "appData" : "userData"), LEGACY_CLIPS_DATA_FILE);
+}
+
 function getClipxDataDir() {
-  const clipxDir = path.join(app.getPath("appData"), "clipx");
+  const clipxDir = app.getPath("userData");
   fs.mkdirSync(clipxDir, { recursive: true });
   return clipxDir;
 }
@@ -234,7 +238,7 @@ function readLegacyClipData() {
     return legacyClipDataCache;
   }
 
-  const legacyPath = path.join(app.getPath("appData"), LEGACY_CLIPS_DATA_FILE);
+  const legacyPath = getLegacyClipDataPath();
   try {
     const raw = fs.readFileSync(legacyPath, "utf-8");
     const parsed = raw.trim() ? JSON.parse(raw) : { clips: [] };

@@ -196,7 +196,7 @@ export async function generateThumbnail(videoPath) {
     return cachedThumbPath;
   }
 
-  const clipx = path.join(app.getPath("appData"), "clipx");
+  const clipx = app.getPath("userData");
   let thumbsDir;
   if (videoPath.toLowerCase().includes("clipx videos")) {
     thumbsDir = path.join(clipx, "saved clips thumbs");

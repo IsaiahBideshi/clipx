@@ -57,7 +57,8 @@ The main process is ESM (`"type": "module"`), and so is `api/`.
 
 ### Local clip index
 
-- Clip metadata lives in SQLite at `%APPDATA%/clipx/clip-index.sqlite` (WAL mode, with chokidar watching the clip folders), plus a legacy `clipsData.json` in `%APPDATA%/`. In dev, userData is redirected to `%APPDATA%/clipx-dev`.
+- All of ClipX's own files (`options.json`, `auth-storage.json`, `taglist.json`, thumbnails, the clip index) live in userData: `%APPDATA%/ClipX` when installed, `%APPDATA%/clipx-dev` in dev, so a dev build shares no settings, login or clips with the installed app. Always build these paths from `app.getPath("userData")`, never `appData`.
+- Clip metadata lives in SQLite at `userData/clip-index.sqlite` (WAL mode, with chokidar watching the clip folders), plus a legacy `clipsData.json` in `%APPDATA%/` (in userData in dev).
 - `better-sqlite3` is a native module and must be rebuilt for Electron's ABI after a fresh `npm install` (`npm.cmd run rebuild:electron`).
 - FFmpeg comes from `ffmpeg-static`, driven through fluent-ffmpeg. The binary must stay unpacked (`asarUnpack`); `electron/utils/ffmpeg.js` rewrites the path to `app.asar.unpacked`.
 
