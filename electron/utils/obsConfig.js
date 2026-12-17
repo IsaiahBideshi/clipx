@@ -39,7 +39,7 @@ export function buildObsConfigFiles({ port, password, clipsDir, seconds, encoder
       General: { InfoLastVersion: "18446744073709551615", InfoIncrement: 2147483647 },
     }),
     "user.ini": toIni({
-      General: { FirstRun: true },
+      General: { FirstRun: true, WarnedAboutReplayBufferPausing: true },
       BasicWindow: { SysTrayEnabled: false },
     }),
     [path.join(profileDir, "basic.ini")]: toIni({

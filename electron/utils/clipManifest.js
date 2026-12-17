@@ -16,12 +16,12 @@ function toFileNamePart(value) {
     .slice(0, 80);
 }
 
-export function getClipName(date, gameName) {
+export function getClipName(date, gameName, prefix = "Clip") {
   const day = `${date.getFullYear()}-${MONTHS[date.getMonth()]}-${pad(date.getDate())}`;
   const hours = date.getHours();
   const time = [pad(hours % 12 || 12), pad(date.getMinutes()), pad(date.getSeconds())].join(TIME_SEPARATOR);
   const game = toFileNamePart(gameName);
-  return `Clip ${day} ${game ? `[${game}] ` : ""}${time}${hours < 12 ? "AM" : "PM"}`;
+  return `${prefix} ${day} ${game ? `[${game}] ` : ""}${time}${hours < 12 ? "AM" : "PM"}`;
 }
 
 export function getAudioTrackNames({ mic = false } = {}) {
@@ -31,11 +31,12 @@ export function getAudioTrackNames({ mic = false } = {}) {
   ];
 }
 
-export function buildClipManifest({ folderName, createdAt, seconds, game, sessionId, primary, secondaries = [] }) {
+export function buildClipManifest({ folderName, createdAt, seconds, recording = false, game, sessionId, primary, secondaries = [] }) {
   return {
     version: 1,
     createdAt,
     seconds,
+    ...(recording ? { recording: true } : {}),
     game: game || null,
     sessionId: sessionId || null,
     files: [
@@ -62,11 +63,17 @@ export function getScreenCount(files) {
   return files.find((file) => file.role === "primary")?.follows ? secondaryCount : secondaryCount + 1;
 }
 
+function formatLength(seconds) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return hours ? `${hours}:${pad(minutes)}:${pad(seconds % 60)}` : `${minutes}:${pad(seconds % 60)}`;
+}
+
 export function describeClip(manifest) {
   const screenCount = getScreenCount(manifest.files);
   return [
     manifest.game?.name,
-    `last ${manifest.seconds} s`,
+    manifest.recording ? formatLength(manifest.seconds) : `last ${manifest.seconds} s`,
     screenCount > 1 ? `${screenCount} screens` : null,
   ].filter(Boolean).join(" · ");
 }

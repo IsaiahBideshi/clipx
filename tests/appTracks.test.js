@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findOffset, mixAppTrack, parseDuration, readWav, writeWav } from "../electron/utils/appTracks.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { APP_SAMPLE_RATE, findOffset, mixAppTrack, parseDuration, readChunkedTrack, readWav, writeWav } from "../electron/utils/appTracks.js";
 
 function noise(length, seed) {
   let state = seed;
@@ -43,4 +46,30 @@ test("lines each capture up with the clip and drops silent apps", () => {
   assert.deepEqual([...mixed], [100, 100, 250, 250, 32767, 32767, 0, 0]);
   assert.equal(mixAppTrack([capture(100, [0, 5, -5, 0])], 100, 4), null);
   assert.equal(mixAppTrack([capture(0, [1000, 1000])], 100, 4), null);
+});
+
+test("mixes a recording's chunk files into one track over the recording", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clipx-chunks-"));
+  const writeChunks = (name, records) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, Buffer.concat(records.flatMap(([second, value]) => {
+      const head = Buffer.alloc(8);
+      head.writeBigUInt64LE(BigInt(second));
+      return [head, Buffer.from(new Int16Array(APP_SAMPLE_RATE * 2).fill(value).buffer)];
+    })));
+    return file;
+  };
+
+  try {
+    const files = [writeChunks("1-0.chunks", [[9, 7], [10, 1000], [12, -5]]), writeChunks("2-1.chunks", [[10, 32000]])];
+    const half = APP_SAMPLE_RATE / 2;
+    const blocks = [];
+    for await (const block of readChunkedTrack(files, 10 * APP_SAMPLE_RATE + half, APP_SAMPLE_RATE * 2)) {
+      blocks.push([...new Set(block)]);
+      assert.equal(block.length, (blocks.length === 2 ? APP_SAMPLE_RATE : half) * 2);
+    }
+    assert.deepEqual(blocks, [[32767], [0], [-5]]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

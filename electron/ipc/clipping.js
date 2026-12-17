@@ -1,6 +1,16 @@
 import { ipcMain } from "electron";
 
-import { getAppIcon, getClippingState, identifyScreens, previewToast, setDetectedGame } from "../services/obsService.js";
+import {
+  getAppIcon,
+  getClippingState,
+  identifyScreens,
+  pauseRecording,
+  previewToast,
+  resumeRecording,
+  setDetectedGame,
+  startRecording,
+  stopRecording,
+} from "../services/obsService.js";
 import {
   assignGameToExe,
   listGameAssignments,
@@ -14,6 +24,10 @@ export function registerClippingIpcHandlers() {
   ipcMain.handle("clipping:get-app-icon", (_event, exe) => getAppIcon(String(exe || "")));
   ipcMain.handle("clipping:set-game", (_event, game) => setDetectedGame(game));
   ipcMain.handle("clipping:preview-toast", () => previewToast());
+  ipcMain.handle("clipping:start-recording", () => startRecording());
+  ipcMain.handle("clipping:stop-recording", () => stopRecording());
+  ipcMain.handle("clipping:pause-recording", () => pauseRecording());
+  ipcMain.handle("clipping:resume-recording", () => resumeRecording());
   ipcMain.handle("clipping:list-running-apps", () => listRunningApps());
   ipcMain.handle("clipping:list-game-assignments", () => listGameAssignments());
   ipcMain.handle("clipping:assign-game", (_event, exe, game) => assignGameToExe(String(exe || ""), game));

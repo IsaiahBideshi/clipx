@@ -1,6 +1,10 @@
+import fs from "fs";
+
 export const APP_SAMPLE_RATE = 48000;
 export const APP_CHANNELS = 2;
 export const AUDIBLE_LEVEL = 32;
+const CHUNK_SAMPLES = APP_SAMPLE_RATE * APP_CHANNELS;
+const CHUNK_RECORD_BYTES = 8 + CHUNK_SAMPLES * 2;
 
 export function readWav(buffer) {
   let channels = APP_CHANNELS;
@@ -100,6 +104,48 @@ export function mixAppTrack(captures, clipStartFrame, clipFrames) {
     }
   }
   return audible ? out : null;
+}
+
+async function* readChunks(file) {
+  const handle = await fs.promises.open(file);
+  try {
+    for (let position = 0; ; position += CHUNK_RECORD_BYTES) {
+      const record = Buffer.alloc(CHUNK_RECORD_BYTES);
+      const { bytesRead } = await handle.read(record, 0, CHUNK_RECORD_BYTES, position);
+      if (bytesRead < CHUNK_RECORD_BYTES) {
+        return;
+      }
+      yield { second: Number(record.readBigUInt64LE(0)), samples: new Int16Array(record.buffer, record.byteOffset + 8, CHUNK_SAMPLES) };
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function* readChunkedTrack(files, startFrame, frames) {
+  const readers = files.map(readChunks);
+  try {
+    const heads = await Promise.all(readers.map((reader) => reader.next()));
+    for (let second = Math.floor(startFrame / APP_SAMPLE_RATE); second * APP_SAMPLE_RATE < startFrame + frames; second++) {
+      const block = new Int16Array(CHUNK_SAMPLES);
+      for (let i = 0; i < readers.length; i++) {
+        while (!heads[i].done && heads[i].value.second < second) {
+          heads[i] = await readers[i].next();
+        }
+        if (!heads[i].done && heads[i].value.second === second) {
+          const { samples } = heads[i].value;
+          for (let j = 0; j < CHUNK_SAMPLES; j++) {
+            block[j] = Math.max(-32768, Math.min(32767, block[j] + samples[j]));
+          }
+        }
+      }
+      const from = Math.max(0, startFrame - second * APP_SAMPLE_RATE);
+      const to = Math.min(APP_SAMPLE_RATE, startFrame + frames - second * APP_SAMPLE_RATE);
+      yield block.subarray(from * APP_CHANNELS, to * APP_CHANNELS);
+    }
+  } finally {
+    await Promise.all(readers.map((reader) => reader.return()));
+  }
 }
 
 export function parseDuration(text) {

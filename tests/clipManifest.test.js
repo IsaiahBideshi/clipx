@@ -10,6 +10,8 @@ test("describes a saved clip for its notification", () => {
   assert.equal(describeClip({ seconds: 30, game: { name: "VALORANT" }, files: files(true, 2) }), "VALORANT · last 30 s · 2 screens");
   assert.equal(describeClip({ seconds: 30, game: null, files: files(false, 1) }), "last 30 s · 2 screens");
   assert.equal(describeClip({ seconds: 15, game: null, files: files(false, 0) }), "last 15 s");
+  assert.equal(describeClip({ recording: true, seconds: 754, game: null, files: files(false, 0) }), "12:34");
+  assert.equal(describeClip({ recording: true, seconds: 3723, game: { name: "VALORANT" }, files: files(true, 2) }), "VALORANT · 1:02:03 · 2 screens");
 });
 
 test("names clips by date, game and 12-hour time", () => {
@@ -17,6 +19,7 @@ test("names clips by date, game and 12-hour time", () => {
   assert.equal(getClipName(new Date(2026, 0, 5, 9, 3, 7)), "Clip 2026-Jan-05 09꞉03꞉07AM");
   assert.equal(getClipName(new Date(2026, 0, 5, 0, 0, 0)), "Clip 2026-Jan-05 12꞉00꞉00AM");
   assert.equal(getClipName(new Date(2026, 0, 5, 12, 0, 0)), "Clip 2026-Jan-05 12꞉00꞉00PM");
+  assert.equal(getClipName(new Date(2026, 0, 5, 12, 0, 0), "VALORANT", "Recording"), "Recording 2026-Jan-05 [VALORANT] 12꞉00꞉00PM");
 });
 
 test("strips characters Windows doesn't allow from the game name", () => {

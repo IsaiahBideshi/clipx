@@ -32,6 +32,7 @@ test("writes the replay buffer, video and websocket settings", () => {
   });
   const profile = files[path.join("basic", "profiles", "ClipX", "basic.ini")];
   assert.match(files["user.ini"], /\[BasicWindow\]\nSysTrayEnabled=false\n/);
+  assert.match(files["user.ini"], /\nWarnedAboutReplayBufferPausing=true\n/);
   const websocket = JSON.parse(files[path.join("plugin_config", "obs-websocket", "config.json")]);
 
   const encoderSettings = JSON.parse(files[path.join("basic", "profiles", "ClipX", "recordEncoder.json")]);

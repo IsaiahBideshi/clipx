@@ -8,6 +8,7 @@ obs_add_raw_audio_callback
 obs_data_create
 obs_data_get_int
 obs_data_release
+obs_data_set_bool
 obs_data_set_int
 obs_data_set_string
 obs_get_proc_handler

@@ -17,7 +17,7 @@ import { initializeUpdates, scheduleUpdateChecks, startVersionPolling, checkForU
 import { registerUpdateIpcHandlers } from "./ipc/update.js";
 import { registerWindowControlIpcHandlers } from "./services/menuBarService.js";
 import { registerClippingIpcHandlers } from "./ipc/clipping.js";
-import { applyClippingOptions, stopClipping } from "./services/obsService.js";
+import { applyClippingOptions, finishSaving, isSaving, stopClipping } from "./services/obsService.js";
 
 
 
@@ -386,8 +386,12 @@ app.on("window-all-closed", () => {
   }
 });
 
-app.on("before-quit", () => {
+app.on("before-quit", (event) => {
   isQuitting = true;
+  if (isSaving()) {
+    event.preventDefault();
+    void finishSaving().finally(() => app.quit());
+  }
 });
 
 app.on("will-quit", () => {

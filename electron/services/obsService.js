@@ -61,6 +61,7 @@ const OTHER_APPS_SYNC_INTERVAL_MS = 5000;
 const CONNECT_TIMEOUT_MS = 30 * 1000;
 const CONNECT_RETRY_MS = 500;
 const SAVE_TIMEOUT_MS = 20 * 1000;
+const RECORD_STOP_TIMEOUT_MS = 2 * 60 * 1000;
 const APP_AUDIO_TIMEOUT_MS = 30 * 1000;
 const APP_AUDIO_DIR_PREFIX = "clipx-app-audio-";
 const FOLLOW_INTERVAL_MS = 500;
@@ -80,12 +81,16 @@ let startupController = null;
 let followTimer = null;
 let otherAppsTimer = null;
 let savingClip = null;
+let storedOptions = {};
+let recordingWanted = false;
+let activeRecording = null;
 let watchingDisplays = false;
 let applyQueue = Promise.resolve();
 const recorders = new Map();
 const capturedApps = new Map();
 const savedAppAudio = new Map();
 const pendingClips = [];
+let pausedFrames = 0;
 const finishingClips = new Set();
 
 function getScreens() {
@@ -114,6 +119,7 @@ function getSnapshot() {
     recordings: [...recorders.values()].map((recorder) => ({ role: recorder.plan.role, screenId: recorder.plan.screenId })),
     game: getCurrentGame(),
     pendingClips,
+    recordingStatus: activeRecording?.status || null,
   };
 }
 
@@ -335,6 +341,16 @@ function handleRecorderEvent(recorder, { eventType, eventData }) {
 
   if (eventType === "ReplayBufferSaved") {
     recorder.saveWaiter?.resolve(eventData.savedReplayPath);
+  }
+
+  if (eventType === "RecordStateChanged" && eventData.outputState === "OBS_WEBSOCKET_OUTPUT_STOPPED") {
+    if (recorder.recordWaiter) {
+      recorder.recordWaiter.resolve(eventData.outputPath);
+    } else if (isRecording() && activeRecording.status !== "stopping" && activeRecording.recorders.includes(recorder)) {
+      console.error(`ClipX: OBS (${recorder.key}) stopped recording on its own.`);
+      recorder.recordedPath = eventData.outputPath;
+      void stopRecording();
+    }
   }
 
   if (
@@ -630,6 +646,7 @@ async function launchRecorders(options, signal) {
 
   capturedApps.clear();
   savedAppAudio.clear();
+  pausedFrames = 0;
   await removeAppAudioDumps();
   for (const recorderPlan of plan) {
     recorders.set(recorderPlan.key, {
@@ -705,6 +722,7 @@ function stopObs() {
     const child = recorder.process;
     recorder.process = null;
     recorder.saveWaiter?.reject(new Error("Recording stopped."));
+    recorder.recordWaiter?.reject(new Error("OBS stopped."));
     closeRecorderSocket(recorder);
     child?.kill();
   }
@@ -715,8 +733,13 @@ function handleObsLost(message) {
   const wasReady = latestState.status === "ready";
   stopObs();
   emitClippingState({ status: "error", message });
+  if (activeRecording?.status === "on" || activeRecording?.status === "paused") {
+    activeRecording = null;
+    notify("failed", "Recording failed", message);
+    releaseRecorders();
+  }
 
-  if (wasReady && requestedOptions === appliedOptions) {
+  if (wasReady && requestedOptions === appliedOptions && appliedOptions?.enabled) {
     queueApply(appliedOptions);
   }
 }
@@ -865,11 +888,11 @@ function prepareClipTracks(primaryPath, hasAppTracks) {
   }
 }
 
-async function finalizeClip(createdAt, savedFiles, options, duplicate, { game, sessionId }, audioTracks = null) {
+async function finalizeClip(take, savedFiles, options, duplicate, { game, sessionId }, audioTracks = null) {
   const replaysDir = path.join(options.clipsFolder, REPLAYS_DIR_NAME);
-  const folderName = await getUniqueDir(replaysDir, getClipName(createdAt, game?.name));
+  const folderName = await getUniqueDir(replaysDir, getClipName(take.createdAt, game?.name, take.recording ? "Recording" : "Clip"));
   const clipDir = path.join(replaysDir, folderName);
-  const screens = getScreens();
+  const screens = take.screens;
   const describeScreen = (screenId) => {
     const match = screens.find((candidate) => candidate.id === screenId);
     return match
@@ -886,8 +909,9 @@ async function finalizeClip(createdAt, savedFiles, options, duplicate, { game, s
   const follows = primary.recorder.plan.screenId === null && fixedScreenId === null;
   const manifest = buildClipManifest({
     folderName,
-    createdAt: createdAt.toISOString(),
-    seconds: options.clipSeconds,
+    createdAt: take.createdAt.toISOString(),
+    seconds: take.seconds,
+    recording: take.recording,
     game,
     sessionId,
     primary: {
@@ -929,6 +953,10 @@ async function saveClip() {
   if (savingClip) {
     return;
   }
+  if (activeRecording?.status === "paused") {
+    notify("failed", "Can't clip while paused", "Resume the recording to save a clip.");
+    return;
+  }
 
   savingClip = writeClip(appliedOptions).finally(() => {
     savingClip = null;
@@ -951,7 +979,7 @@ async function writeClip(options) {
       await recorderRequest(recorders.get("main"), "CallVendorRequest", { vendorName: OBS_PLUGIN_NAME, requestType: "SnapshotAudio", requestData: {} })
         .catch((error) => console.warn("ClipX: Couldn't snapshot the app audio:", error));
     }
-    const endFrame = Number((process.hrtime.bigint() * BigInt(APP_SAMPLE_RATE)) / 1000000000n);
+    const endFrame = getAudioFrame();
     const results = await Promise.allSettled(active.map((recorder) => waitForSave(recorder, recorder.key === "main" ? notifySaved : null)));
     const savedFiles = results
       .map((result, index) => (result.status === "fulfilled" ? { recorder: active[index], savedPath: result.value } : null))
@@ -963,7 +991,7 @@ async function writeClip(options) {
 
     const mainSaved = savedFiles.find(({ recorder }) => recorder.key === "main");
     const appAudio = options.clipAppTracks ? { dir: waitForAppAudio(mainSaved.savedPath), endFrame } : null;
-    const finishing = finishClip(createdAt, savedFiles, results, active, options, duplicate, clipGame, appAudio);
+    const finishing = finishClip({ createdAt, seconds: options.clipSeconds, recording: false, screens: getScreens() }, savedFiles, results, active, options, duplicate, clipGame, appAudio);
     finishingClips.add(finishing);
     void finishing.finally(() => finishingClips.delete(finishing));
   } catch (error) {
@@ -973,7 +1001,9 @@ async function writeClip(options) {
   }
 }
 
-async function finishClip(createdAt, savedFiles, results, active, options, duplicate, clipGame, appAudio) {
+async function finishClip(take, savedFiles, results, active, options, duplicate, clipGame, appAudio) {
+  const { createdAt } = take;
+  const noun = take.recording ? "recording" : "clip";
   const pending = appAudio
     ? { id: crypto.randomUUID(), pending: true, createdAt: createdAt.toISOString(), gameName: clipGame.game?.name || null, sessionId: clipGame.sessionId || null, clipsFolder: options.clipsFolder }
     : null;
@@ -986,21 +1016,21 @@ async function finishClip(createdAt, savedFiles, results, active, options, dupli
     const mainSaved = savedFiles.find(({ recorder }) => recorder.key === "main");
     const keptTracks = getAudioTrackNames({ mic: options.clipMic }).filter((track) => track.kind !== "desktop");
     const appTracks = appAudio ? await buildClipAppTracks(mainSaved, appAudio, clipGame.game, keptTracks.length + 1) : [];
-    const manifest = await finalizeClip(createdAt, savedFiles, options, duplicate, clipGame, appTracks.length ? [...keptTracks, ...appTracks] : null);
-    console.info(`ClipX: Saved a clip in ${Date.now() - createdAt.getTime()} ms (${describeClip(manifest)}, ${savedFiles.length}/${results.length} files).`);
+    const manifest = await finalizeClip(take, savedFiles, options, duplicate, clipGame, appTracks.length ? [...keptTracks, ...appTracks] : null);
+    console.info(`ClipX: Saved a ${noun} in ${Date.now() - createdAt.getTime()} ms (${describeClip(manifest)}, ${savedFiles.length}/${results.length} files).`);
     const failedCount = results.length - savedFiles.length;
     results.forEach((result, index) => {
       if (result.status === "rejected") {
-        console.error(`ClipX: ${active[index].key} failed to save its part of the clip:`, result.reason);
+        console.error(`ClipX: ${active[index].key} failed to save its part of the ${noun}:`, result.reason);
       }
     });
 
     if (failedCount) {
-      notify("failed", "Clip saved, screen missing", `${describeClip(manifest)} · ${failedCount === 1 ? "1 screen" : `${failedCount} screens`} didn't save`);
+      notify("failed", take.recording ? "Recording saved, screen missing" : "Clip saved, screen missing", `${describeClip(manifest)} · ${failedCount === 1 ? "1 screen" : `${failedCount} screens`} didn't save`);
     }
   } catch (error) {
-    console.error("ClipX: Failed to save clip:", error);
-    notify("failed", "Clip failed", error?.message || "The clip could not be saved.");
+    console.error(`ClipX: Failed to save ${noun}:`, error);
+    notify("failed", take.recording ? "Recording failed" : "Clip failed", error?.message || `The ${noun} could not be saved.`);
   } finally {
     if (pending) {
       pendingClips.splice(pendingClips.indexOf(pending), 1);
@@ -1008,6 +1038,261 @@ async function finishClip(createdAt, savedFiles, results, active, options, dupli
     }
   }
   void checkClipsDrive(options.clipsFolder);
+}
+
+function getWallFrame() {
+  return Number((process.hrtime.bigint() * BigInt(APP_SAMPLE_RATE)) / 1000000000n);
+}
+
+function getAudioFrame() {
+  return getWallFrame() - pausedFrames;
+}
+
+function requestRecordingAudio(recorder, requestType) {
+  return recorderRequest(recorder, "CallVendorRequest", { vendorName: OBS_PLUGIN_NAME, requestType, requestData: {} })
+    .then(({ responseData }) => (responseData?.dir ? responseData : null))
+    .catch((error) => {
+      console.warn(`ClipX: The OBS plugin's ${requestType} failed:`, error);
+      return null;
+    });
+}
+
+function stopRecorderRecording(recorder) {
+  if (recorder.recordedPath) {
+    return Promise.resolve(recorder.recordedPath);
+  }
+
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => recorder.recordWaiter?.reject(new Error("OBS took too long to finish the recording.")), RECORD_STOP_TIMEOUT_MS);
+    recorder.recordWaiter = {
+      resolve: (outputPath) => {
+        clearTimeout(timer);
+        recorder.recordWaiter = null;
+        resolve(outputPath);
+      },
+      reject: (error) => {
+        clearTimeout(timer);
+        recorder.recordWaiter = null;
+        reject(error);
+      },
+    };
+    recorderRequest(recorder, "StopRecord").catch((error) => recorder.recordWaiter?.reject(error));
+  });
+}
+
+function releaseRecorders() {
+  if (activeRecording) {
+    return;
+  }
+  recordingWanted = false;
+  if (!normalizeOptions(storedOptions).enabled) {
+    void applyClippingOptions(storedOptions);
+  }
+}
+
+export async function startRecording() {
+  if (activeRecording) {
+    return;
+  }
+
+  activeRecording = { status: "starting" };
+  recordingWanted = true;
+  emitClippingState(latestState);
+  const started = [];
+  let audioDir = null;
+  try {
+    if (!storedOptions?.clipsFolder) {
+      throw new Error("Choose a clips folder in Settings to record.");
+    }
+    if (latestState.status !== "ready") {
+      await applyClippingOptions(storedOptions);
+    }
+    if (latestState.status !== "ready") {
+      throw new Error(latestState.message || "OBS didn't start.");
+    }
+
+    const options = appliedOptions;
+    const all = [...recorders.values()];
+    const main = recorders.get("main");
+    audioDir = options.clipAppTracks ? (await requestRecordingAudio(main, "StartRecordingAudio"))?.dir || null : null;
+    all.forEach((recorder) => {
+      recorder.recordedPath = null;
+    });
+    const results = await Promise.allSettled(all.map((recorder) => recorderRequest(recorder, "StartRecord")));
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        started.push(all[index]);
+      } else {
+        console.error(`ClipX: ${all[index].key} failed to start recording:`, result.reason);
+      }
+    });
+    if (!started.includes(main)) {
+      throw results[all.indexOf(main)].reason;
+    }
+    const missing = all.length - started.length;
+    if (missing) {
+      notify("failed", "Recording without a screen", `${missing === 1 ? "1 screen" : `${missing} screens`} couldn't start recording.`);
+    }
+
+    activeRecording = { status: "on", startedAt: Date.now(), screens: getScreens(), options, recorders: started, audioDir, pausedFrom: null, pausedFrames: 0, resuming: null };
+    console.info(`ClipX: Started recording (${started.length}/${all.length} screens).`);
+  } catch (error) {
+    console.error("ClipX: Failed to start recording:", error);
+    for (const recorder of started) {
+      recorderRequest(recorder, "StopRecord").catch(() => {});
+    }
+    if (audioDir) {
+      void requestRecordingAudio(recorders.get("main"), "StopRecordingAudio")
+        .finally(() => fs.promises.rm(audioDir, { recursive: true, force: true }).catch(() => {}));
+    }
+    activeRecording = null;
+    releaseRecorders();
+    notify("failed", "Recording failed", error?.message || "The recording couldn't start.");
+  }
+  emitClippingState(latestState);
+}
+
+export function stopRecording() {
+  const current = activeRecording;
+  if (current?.status === "on" || current?.status === "paused") {
+    current.stopping = endRecording(current);
+  }
+  return current?.stopping || Promise.resolve();
+}
+
+function isRecording() {
+  return ["on", "paused", "stopping"].includes(activeRecording?.status);
+}
+
+export function isSaving() {
+  return isRecording() || Boolean(savingClip) || finishingClips.size > 0;
+}
+
+export async function finishSaving() {
+  await stopRecording();
+  while (savingClip || finishingClips.size) {
+    await savingClip?.catch(() => {});
+    await Promise.allSettled([...finishingClips]);
+  }
+}
+
+async function sendToRecorders(recordersToSend, requestType) {
+  const results = await Promise.allSettled(recordersToSend.map((recorder) => recorderRequest(recorder, requestType)));
+  results.forEach((result, index) => {
+    if (result.status === "rejected") {
+      console.error(`ClipX: ${recordersToSend[index].key} failed to ${requestType}:`, result.reason);
+    }
+  });
+  return results;
+}
+
+async function resumeRecorders(current) {
+  const frames = getWallFrame() - current.pausedFrom;
+  const results = await sendToRecorders(current.recorders, "ResumeRecord");
+  pausedFrames += frames;
+  current.pausedFrames += frames;
+  current.pausedFrom = null;
+  return results.every((result) => result.status === "fulfilled");
+}
+
+export async function pauseRecording() {
+  const current = activeRecording;
+  if (current?.status !== "on") {
+    return;
+  }
+
+  current.status = "paused";
+  current.pausedFrom = getWallFrame();
+  emitClippingState(latestState);
+  const results = await sendToRecorders(current.recorders, "PauseRecord");
+  if (results.some((result) => result.status === "rejected") && current.status === "paused") {
+    await sendToRecorders(current.recorders.filter((_recorder, index) => results[index].status === "fulfilled"), "ResumeRecord");
+    current.status = "on";
+    current.pausedFrom = null;
+    emitClippingState(latestState);
+    notify("failed", "Couldn't pause the recording", "It's still recording.");
+  }
+}
+
+export async function resumeRecording() {
+  const current = activeRecording;
+  if (current?.status !== "paused" || current.resuming) {
+    return;
+  }
+
+  current.resuming = resumeRecorders(current);
+  const resumed = await current.resuming;
+  current.resuming = null;
+  if (current.status !== "paused") {
+    return;
+  }
+  current.status = "on";
+  emitClippingState(latestState);
+  if (!resumed) {
+    notify("failed", "A screen didn't resume", "The recording was stopped and saved so its screens stay in step.");
+    void stopRecording();
+  }
+}
+
+async function endRecording(current) {
+  const wasPaused = current.status === "paused";
+  current.status = "stopping";
+  emitClippingState(latestState);
+  if (current.resuming) {
+    await current.resuming;
+  } else if (wasPaused) {
+    await resumeRecorders(current);
+  }
+
+  const { options, startedAt } = current;
+  const createdAt = new Date();
+  const wallSeconds = (createdAt.getTime() - startedAt) / 1000;
+  const seconds = Math.max(1, Math.round(wallSeconds - current.pausedFrames / APP_SAMPLE_RATE));
+  const main = current.recorders.find((recorder) => recorder.key === "main");
+  const duplicate = getDuplicateScreen(main, current.recorders, current.screens, startedAt);
+  const skippedScreenId = duplicate?.keep === "main" ? duplicate.screenId : null;
+  const isSkipped = (recorder) => recorder.key !== "main" && recorder.screenId === skippedScreenId;
+  const clipGame = options.clipDetectGame ? getGameForClip(wallSeconds) : { game: null, sessionId: null };
+  const endFrame = getAudioFrame();
+  const allResults = await Promise.allSettled(current.recorders.map(stopRecorderRecording));
+  const audio = current.audioDir ? await requestRecordingAudio(main, "StopRecordingAudio") : null;
+  const audioDir = audio?.dir || null;
+  if (audio?.failed) {
+    notify("failed", "Some app audio wasn't saved", "ClipX couldn't write it to the temp folder, which may be full. The recording itself is saved.");
+  }
+  activeRecording = null;
+  emitClippingState(latestState);
+
+  const active = current.recorders.filter((recorder) => !isSkipped(recorder));
+  const results = allResults.filter((result, index) => {
+    if (isSkipped(current.recorders[index]) && result.status === "fulfilled") {
+      void fs.promises.rm(result.value, { force: true }).catch(() => {});
+    }
+    return !isSkipped(current.recorders[index]);
+  });
+  const savedFiles = results
+    .map((result, index) => (result.status === "fulfilled" ? { recorder: active[index], savedPath: result.value } : null))
+    .filter(Boolean);
+
+  const mainResult = results[active.indexOf(main)];
+  if (mainResult.status === "rejected") {
+    console.error("ClipX: Failed to save the recording:", mainResult.reason);
+    notify("failed", "Recording failed", mainResult.reason?.message || "The recording could not be saved.");
+    if (audioDir) {
+      await fs.promises.rm(audioDir, { recursive: true, force: true }).catch(() => {});
+    }
+    releaseRecorders();
+    return;
+  }
+
+  const follows = main.plan.screenId === null && skippedScreenId === null;
+  const files = active.map((recorder) => ({ role: recorder.key === "main" ? "primary" : "secondary", follows }));
+  notify("saved", "Recording saved", describeClip({ recording: true, game: clipGame.game, seconds, files }));
+  const appAudio = audioDir ? { dir: audioDir, endFrame } : null;
+  const finishing = finishClip({ createdAt, seconds, recording: true, screens: current.screens }, savedFiles, results, active, options, duplicate, clipGame, appAudio);
+  finishingClips.add(finishing);
+  await finishing.finally(() => finishingClips.delete(finishing));
+  releaseRecorders();
 }
 
 function stopHotkey() {
@@ -1054,6 +1339,7 @@ function watchDisplays() {
 
   const restartForNewScreens = async () => {
     emitClippingState(latestState);
+    await stopRecording();
     await savingClip;
     if (recorders.size && appliedOptions?.enabled && requestedOptions === appliedOptions) {
       stopObs();
@@ -1073,9 +1359,12 @@ function watchDisplays() {
 }
 
 function normalizeOptions(options) {
+  const hasFolder = Boolean(options?.clipsFolder);
+  const clipping = options?.clippingEnabled === true && hasFolder;
   return {
     ...getRecordingOptions(options),
-    enabled: options?.clippingEnabled === true && Boolean(options?.clipsFolder),
+    clipping,
+    enabled: (clipping || recordingWanted) && hasFolder,
     clipsFolder: options?.clipsFolder || "",
   };
 }
@@ -1102,16 +1391,16 @@ async function applyOptions(next) {
   const previous = appliedOptions;
   appliedOptions = next;
 
-  if (!previous?.enabled || next.clipHotkey !== previous.clipHotkey) {
+  if (!next.clipping) {
+    stopHotkey();
+    hotkeyError = null;
+  } else if (!previous?.clipping || next.clipHotkey !== previous.clipHotkey) {
     registerHotkey(next.clipHotkey);
   }
   syncGameDetection(next);
 
   if (!recorders.size || getLaunchKey(next) !== getLaunchKey(previous)) {
-    while (savingClip || finishingClips.size) {
-      await savingClip?.catch(() => {});
-      await Promise.allSettled([...finishingClips]);
-    }
+    await finishSaving();
     if (appliedOptions !== next) {
       return;
     }
@@ -1158,6 +1447,7 @@ export function getClippingState() {
 }
 
 export function applyClippingOptions(options) {
+  storedOptions = options || {};
   watchDisplays();
   const next = normalizeOptions(options);
   if (next.enabled) {

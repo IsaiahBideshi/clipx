@@ -59,6 +59,27 @@
   gap: 12px;
 }
 
+.record-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.record-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f44336;
+}
+
+.record-button--on .record-dot {
+  background: #4caf50;
+}
+
+.record-button--busy .record-dot {
+  background: #ffc107;
+}
+
 .recording-warning {
   margin: 0 0 12px;
   color: #ff9b9b;

@@ -164,6 +164,10 @@ contextBridge.exposeInMainWorld("clipx", {
     return () => ipcRenderer.removeListener("clipping:problem", listener);
   },
   previewToast: () => ipcRenderer.invoke("clipping:preview-toast"),
+  startRecording: () => ipcRenderer.invoke("clipping:start-recording"),
+  stopRecording: () => ipcRenderer.invoke("clipping:stop-recording"),
+  pauseRecording: () => ipcRenderer.invoke("clipping:pause-recording"),
+  resumeRecording: () => ipcRenderer.invoke("clipping:resume-recording"),
   onToast: (callback) => {
     if (typeof callback !== "function") {
       return () => {};
