@@ -244,19 +244,77 @@
   min-width: 260px;
 }
 
-.game-assignments-title {
-  margin: 16px 0 8px;
+.game-assignments-modal {
+  box-sizing: border-box;
+  width: min(640px, 90vw);
+  text-align: left;
 }
 
-.game-assignment {
+.game-assignments-modal h3 {
+  margin: 0 0 16px;
+  font-size: 1.1rem;
+  text-align: center;
+}
+
+.game-assignments-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 32px;
+  grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr) 32px;
   align-items: center;
   gap: 12px;
-  padding: 8px 12px;
-  margin-bottom: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  min-height: 34px;
+  padding: 6px 12px;
+}
+
+.game-assignments-row .detected-game-search {
+  min-width: 0;
+}
+
+.game-assignments-head {
+  min-height: 0;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 0.8rem;
+}
+
+.game-assignments-list {
+  height: min(320px, 50vh);
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 10px;
+}
+
+.game-assignments-list .game-assignments-row {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.game-assignments-process {
+  min-width: 0;
+}
+
+.game-assignments-cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-assignments-empty {
+  margin: 0;
+  padding: 16px;
+}
+
+.game-assignments-actions {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 20px;
+}
+
+.game-assignments-actions button {
+  min-width: 140px;
+}
+
+.game-assignments-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .recording-credit {
