@@ -2,9 +2,11 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("clipx", {
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
+  getFolderStorage: (folderPath) => ipcRenderer.invoke("get-folder-storage", folderPath),
   pickVideoFile: () => ipcRenderer.invoke("pick-video-file"),
   scanFolder: (folderPath) => ipcRenderer.invoke("scan-folder", folderPath),
   listLocalClips: (options) => ipcRenderer.invoke("local-clips:list", options),
+  getLocalClipSummary: (options) => ipcRenderer.invoke("local-clips:summary", options),
   refreshLocalClipIndex: (options) => ipcRenderer.invoke("local-clips:refresh-index", options),
   onLocalClipIndexChanged: (callback) => {
     if (typeof callback !== "function") {
@@ -132,6 +134,8 @@ contextBridge.exposeInMainWorld("clipx", {
   getOriginalClip: (clipPath) => ipcRenderer.invoke("local-clips:get-original", clipPath),
   getSavedClip: (clipPath) => ipcRenderer.invoke("local-clips:get-saved", clipPath),
   markLocalClipSeen: (clipPath) => ipcRenderer.invoke("local-clips:mark-seen", clipPath),
+  addClipUpload: (clipPath, clipId) => ipcRenderer.invoke("local-clips:add-upload", clipPath, clipId),
+  removeClipUpload: (clipId) => ipcRenderer.invoke("local-clips:remove-upload", clipId),
   extractClipTracks: (clipPath) => ipcRenderer.invoke("clip-tracks:extract", clipPath),
   getCachedClipTracks: (clipPath) => ipcRenderer.invoke("clip-tracks:cached", clipPath),
   onClippingState: (callback) => {

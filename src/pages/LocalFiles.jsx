@@ -2,16 +2,18 @@ import "./localfiles.css";
 import ClipGrid from "../components/ClipGrid.jsx";
 import ClipEditor from "../components/ClipEditor.jsx";
 import ClipContextMenu from "../components/ClipContextMenu.jsx";
-import RefreshButton from "../components/RefreshButton.jsx";
+import { FilterPanel, PageHero } from "../components/PageFilters.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import FolderOffIcon from "@mui/icons-material/FolderOff";
-import { Switch, TextField } from "@mui/material";
+import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
+import SearchIcon from "@mui/icons-material/Search";
+import { Autocomplete, Button, Checkbox, Divider, FormControlLabel, InputAdornment, MenuItem, Select, TextField } from "@mui/material";
 import { isTextEntryActive } from "../lib/hotkeys.js";
 import { useAuthSession } from "../lib/authSession.js";
 import { fetchLocalOptions } from "../lib/localOptions.js";
 import { useClippingState } from "../lib/clippingState.js";
+import { compareClips, matchesClipFilter } from "../../electron/utils/clipFilters.js";
 
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react";
 import "overlayscrollbars/overlayscrollbars.css";
@@ -21,9 +23,21 @@ const TOP_INSERT_THRESHOLD = 120;
 const LOAD_MORE_SCROLL_THRESHOLD = 700;
 const LOCAL_CLIPS_STALE_MS = 5 * 60 * 1000;
 const indexedRootPaths = new Set();
+const SUMMARY_QUERY_KEY = ["localFiles", "clips", "summary"];
+const DATE_SORTS = ["newest", "oldest"];
+const SORT_GROUPS = [
+  [{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }],
+  [{ value: "nameDesc", label: "Name ↓" }, { value: "nameAsc", label: "Name ↑" }],
+  [{ value: "largest", label: "Size ↓" }, { value: "smallest", label: "Size ↑" }],
+];
 
-function localClipsQueryKey(rootPath, collection, cursor = null) {
-  return ["localFiles", "clips", rootPath, collection, cursor || null, PAGE_SIZE];
+function countActiveFilters({ name, game, uploaded, tags }) {
+  return [name, game, uploaded !== null, tags.length].filter(Boolean).length;
+}
+
+function localClipsQueryKey(rootPath, collection, filters, cursor = null) {
+  const isDefault = !countActiveFilters(filters) && filters.sort === "newest";
+  return ["localFiles", "clips", rootPath, collection, cursor || null, PAGE_SIZE, isDefault ? null : filters];
 }
 
 function getFreshCachedQueryData(queryClient, queryKey) {
@@ -41,13 +55,7 @@ function buildSavedClipsPath(rootPath) {
   return `${rootPath.replace(/[\\/]+$/, "")}\\ClipX Videos`;
 }
 
-function compareClips(a, b) {
-  const createdDiff = Number(b.createdAt || 0) - Number(a.createdAt || 0);
-  if (createdDiff !== 0) return createdDiff;
-  return String(b.id || "").localeCompare(String(a.id || ""));
-}
-
-function mergeClipLists(currentClips, nextClips) {
+function mergeClipLists(currentClips, nextClips, sort) {
   const clipsByPath = new Map();
   for (const clip of currentClips) {
     clipsByPath.set(clip.path, clip);
@@ -55,11 +63,7 @@ function mergeClipLists(currentClips, nextClips) {
   for (const clip of nextClips) {
     clipsByPath.set(clip.path, clip);
   }
-  return Array.from(clipsByPath.values()).sort(compareClips);
-}
-
-function upsertClipInList(currentClips, clip) {
-  return mergeClipLists(currentClips.filter((item) => item.path !== clip.path), [clip]);
+  return Array.from(clipsByPath.values()).sort((a, b) => compareClips(sort, a, b));
 }
 
 function findClipIndex(clips, target) {
@@ -70,10 +74,16 @@ function findClipIndex(clips, target) {
 }
 
 export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploadingPaths, savingPaths }) {
-  const navigate = useNavigate();
   const [rootPath, setRootPath] = useState("");
   const [folderPath, setFolderPath] = useState("");
   const [showSavedFiles, setShowSavedFiles] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [nameInput, setNameInput] = useState("");
+  const [name, setName] = useState("");
+  const [game, setGame] = useState(null);
+  const [uploaded, setUploaded] = useState(null);
+  const [tags, setTags] = useState([]);
+  const [sort, setSort] = useState("newest");
   const [clips, setClips] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [hasMore, setHasMore] = useState(true);
@@ -111,15 +121,21 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
   const pendingResetRef = useRef(false);
   const requestVersionRef = useRef(0);
   const scrollElementRef = useRef(null);
+  const loadedViewRef = useRef(null);
 
   const collection = useMemo(() => (showSavedFiles ? "saved" : "source"), [showSavedFiles]);
+  const filters = useMemo(
+    () => ({ name, game, uploaded, tags: showSavedFiles ? tags : [], sort }),
+    [name, game, uploaded, tags, showSavedFiles, sort]
+  );
+  const activeFilters = countActiveFilters(filters);
   const clippingState = useClippingState();
   const pendingClips = useMemo(() => {
     const toKey = (folder) => `${String(folder || "").replace(/[\\/]+/g, "\\").replace(/\\$/, "").toLowerCase()}\\`;
-    return collection === "source" && rootPath
+    return collection === "source" && rootPath && !activeFilters && sort === "newest"
       ? (clippingState?.pendingClips || []).filter((pending) => toKey(pending.clipsFolder).startsWith(toKey(rootPath)))
       : [];
-  }, [clippingState?.pendingClips, collection, rootPath]);
+  }, [activeFilters, clippingState?.pendingClips, collection, rootPath, sort]);
   const gridClips = useMemo(() => (pendingClips.length ? [...pendingClips, ...clips] : clips), [pendingClips, clips]);
   const { session } = useAuthSession();
   const queryClient = useQueryClient();
@@ -129,9 +145,29 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
     staleTime: 10 * 60 * 1000,
   });
   const options = optionsQuery.data || null;
+  const { data: summary } = useQuery({
+    queryKey: [...SUMMARY_QUERY_KEY, rootPath, collection, filters],
+    queryFn: () => window.clipx.getLocalClipSummary({ rootPath, collection, filters }),
+    enabled: Boolean(rootPath),
+    refetchOnMount: (query) => query.state.isInvalidated,
+    placeholderData: keepPreviousData,
+  });
   const gridLoading =
     loadingInitial ||
     (rootPath && clips.length === 0 && (!initialLoadComplete || loadingPage || indexing));
+
+  useEffect(() => {
+    const timer = setTimeout(() => setName(nameInput.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [nameInput]);
+
+  function clearFilters() {
+    setNameInput("");
+    setName("");
+    setGame(null);
+    setUploaded(null);
+    setTags([]);
+  }
 
   useEffect(() => {
     clipsRef.current = clips;
@@ -201,7 +237,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
     const nextCursor = page?.nextCursor || null;
     const nextHasMore = Boolean(page?.hasMore);
 
-    setClips((currentClips) => (reset ? pageClips : mergeClipLists(currentClips, pageClips)));
+    setClips((currentClips) => (reset ? pageClips : mergeClipLists(currentClips, pageClips, sort)));
     cursorRef.current = nextCursor;
     hasMoreRef.current = nextHasMore;
     setCursor(nextCursor);
@@ -209,7 +245,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
     setLoadingInitial(false);
     setInitialLoadComplete(true);
     setLoadError(null);
-  }, []);
+  }, [sort]);
 
   const loadPage = useCallback(
     async ({ reset = false } = {}) => {
@@ -234,7 +270,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
       }
 
       const pageCursor = reset ? null : cursorRef.current;
-      const pageQueryKey = localClipsQueryKey(rootPath, collection, pageCursor);
+      const pageQueryKey = localClipsQueryKey(rootPath, collection, filters, pageCursor);
       const cachedPage = getFreshCachedQueryData(queryClient, pageQueryKey);
       if (cachedPage) {
         applyClipsPage(cachedPage, { reset });
@@ -249,6 +285,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
         const page = await window.clipx.listLocalClips({
           rootPath,
           collection,
+          filters,
           limit: PAGE_SIZE,
           cursor: pageCursor,
         });
@@ -285,7 +322,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
         }
       }
     },
-    [applyClipsPage, collection, queryClient, rootPath]
+    [applyClipsPage, collection, filters, queryClient, rootPath]
   );
 
   const loadNextPage = useCallback(() => loadPage(), [loadPage]);
@@ -366,13 +403,22 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
 
     let cancelled = false;
     requestVersionRef.current += 1;
-    clipsRef.current = [];
     cursorRef.current = null;
     hasMoreRef.current = true;
     loadingPageRef.current = false;
     pendingResetRef.current = false;
+
+    const view = JSON.stringify([rootPath, collection, refreshTick]);
+    if (loadedViewRef.current === view) {
+      setNewClipPaths([]);
+      loadPage({ reset: true });
+      return;
+    }
+
+    loadedViewRef.current = view;
+    clipsRef.current = [];
     setInitialLoadComplete(false);
-    const cachedFirstPage = indexedRootPaths.has(rootPath) ? getFreshCachedQueryData(queryClient, localClipsQueryKey(rootPath, collection)) : null;
+    const cachedFirstPage = indexedRootPaths.has(rootPath) ? getFreshCachedQueryData(queryClient, localClipsQueryKey(rootPath, collection, filters)) : null;
     if (cachedFirstPage) {
       applyClipsPage(cachedFirstPage, { reset: true });
       setLoadingPage(false);
@@ -409,7 +455,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
     return () => {
       cancelled = true;
     };
-  }, [applyClipsPage, collection, loadPage, queryClient, refreshTick, rootPath]);
+  }, [applyClipsPage, collection, filters, loadPage, queryClient, refreshTick, rootPath]);
 
   useEffect(() => {
     if (typeof window.clipx?.onLocalClipIndexChanged !== "function" || !rootPath) {
@@ -425,6 +471,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
         setIndexing(Boolean(event.indexing));
         if (!event.indexing) {
           queryClient.invalidateQueries({ queryKey: ["localFiles", "clips", rootPath, collection] });
+          queryClient.invalidateQueries({ queryKey: SUMMARY_QUERY_KEY });
           loadPage({ reset: true });
         }
         return;
@@ -442,15 +489,20 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
 
       if ((event.type === "added" || event.type === "updated") && event.clip?.path) {
         setClip((current) => (current?.path === event.clip.path && current.id !== event.clip.id ? { ...event.clip, reloadKey: event.clip.id } : current));
+        if (!matchesClipFilter(event.clip, filters)) {
+          setClips((currentClips) => currentClips.filter((item) => item.path !== event.clip.path));
+          return;
+        }
+
         const clipAlreadyLoaded = clipsRef.current.some((item) => item.path === event.clip.path);
-        if (clipAlreadyLoaded || getScrollTop() < TOP_INSERT_THRESHOLD) {
-          setClips((currentClips) => upsertClipInList(currentClips, event.clip));
+        if (clipAlreadyLoaded || sort !== "newest" || getScrollTop() < TOP_INSERT_THRESHOLD) {
+          setClips((currentClips) => mergeClipLists(currentClips, [event.clip], sort));
         } else {
           setNewClipPaths((paths) => (paths.includes(event.clip.path) ? paths : [...paths, event.clip.path]));
         }
       }
     });
-  }, [collection, getScrollTop, loadPage, queryClient, rootPath]);
+  }, [collection, filters, getScrollTop, loadPage, queryClient, rootPath, sort]);
 
   useEffect(() => {
     if (typeof window.clipx?.onOptionsChanged !== "function") {
@@ -472,13 +524,21 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
     setRefreshTick((tick) => tick + 1);
   };
 
-  const setGroupBySession = async (enabled) => {
+  const updateOptions = async (changes) => {
     try {
-      const nextOptions = { ...(await fetchLocalOptions()), groupClipsBySession: enabled };
-      queryClient.setQueryData(["localFiles", "options"], nextOptions);
+      const nextOptions = { ...(await fetchLocalOptions()), ...changes };
       await window.clipx.saveOptions(nextOptions);
+      queryClient.setQueryData(["localFiles", "options"], nextOptions);
     } catch (error) {
       console.error("Failed to save options:", error);
+      setError("Failed to save your settings. Please try again.");
+    }
+  };
+
+  const chooseFolder = async () => {
+    const clipsFolder = await window.clipx.pickFolder();
+    if (clipsFolder) {
+      await updateOptions({ clipsFolder });
     }
   };
 
@@ -681,43 +741,125 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
       options={{ scrollbars: { autoHide: "scroll", theme: "os-theme-dark" } }}
     >
       {(rootPath || loadingInitial) && (
-        <div className="local-files-header">
-          <RefreshButton
-            className="local-files-refresh"
-            fontSize="large"
-            onRefresh={refreshFiles}
-          />
-          <span className="local-files-toggle-label">Saved Clips</span>
-          <Switch
-            className="local-files-toggle"
-            checked={showSavedFiles}
-            onChange={(e) => {
-              setShowSavedFiles(e.target.checked);
-            }}
-          />
-          {!showSavedFiles && (
-            <>
-              <span className="local-files-toggle-label local-files-group-label">Group by session</span>
-              <Switch
-                className="local-files-toggle"
-                inputProps={{ "aria-label": "Group by session" }}
-                checked={options?.groupClipsBySession !== false}
-                disabled={!options}
-                onChange={(e) => setGroupBySession(e.target.checked)}
-              />
-            </>
+        <PageHero
+          title="Local Files"
+          count={summary?.count}
+          subtitle={folderPath && (
+            <button type="button" className="local-files-path" title="Change clips folder" onClick={chooseFolder}>
+              <FolderOutlinedIcon />
+              <span>{folderPath}</span>
+            </button>
           )}
-        </div>
+          onRefresh={refreshFiles}
+          filtersOpen={filtersOpen}
+          onToggleFilters={() => setFiltersOpen((open) => !open)}
+          activeFilters={activeFilters}
+        >
+          <div className="local-files-view" role="group" aria-label="Clips to show">
+            <button type="button" aria-pressed={!showSavedFiles} onClick={() => setShowSavedFiles(false)}>All clips</button>
+            <button type="button" aria-pressed={showSavedFiles} onClick={() => setShowSavedFiles(true)}>Saved</button>
+          </div>
+        </PageHero>
       )}
 
-      {(folderPath || loadingInitial) && <pre className="local-files-path">Folder: {folderPath}</pre>}
+      {(rootPath || loadingInitial) && filtersOpen && (
+        <FilterPanel
+          label="Search and sort clips"
+          onClear={clearFilters}
+          footer={!showSavedFiles && (
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={options?.groupClipsBySession !== false}
+                  disabled={!options || !DATE_SORTS.includes(sort)}
+                  onChange={(e) => updateOptions({ groupClipsBySession: e.target.checked })}
+                />
+              }
+              label="Group by session"
+            />
+          )}
+        >
+          <div className="field">
+            <label className="field-label" htmlFor="local-search-name">Clip name</label>
+            <TextField
+              fullWidth
+              id="local-search-name"
+              placeholder="Search by name"
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon className="field-icon" />
+                  </InputAdornment>
+                ),
+              }}
+            />
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="local-search-game">Game</label>
+            <Autocomplete
+              id="local-search-game"
+              options={summary?.games || []}
+              noOptionsText="No games found"
+              value={game}
+              isOptionEqualToValue={(option, value) => option === value}
+              onChange={(_e, newValue) => setGame(newValue)}
+              renderInput={(params) => <TextField {...params} fullWidth placeholder="Search game" />}
+            />
+          </div>
+          {showSavedFiles && (
+            <div className="field">
+              <label className="field-label" htmlFor="local-search-tags">Tags</label>
+              <Autocomplete
+                id="local-search-tags"
+                multiple
+                filterSelectedOptions
+                options={summary?.tags || []}
+                noOptionsText="No tags found"
+                value={tags}
+                getOptionLabel={(tag) => tag.label ?? tag}
+                getOptionKey={(tag) => tag.id ?? tag}
+                isOptionEqualToValue={(option, value) => (option.id ?? option) === (value.id ?? value)}
+                onChange={(_e, newValue) => setTags(newValue)}
+                renderInput={(params) => <TextField {...params} fullWidth placeholder="People in the clip" />}
+              />
+            </div>
+          )}
+          <div className="field">
+            <label className="field-label" id="local-uploaded-label">Uploads</label>
+            <Select
+              fullWidth
+              labelId="local-uploaded-label"
+              id="local-uploaded"
+              value={uploaded === null ? "all" : uploaded ? "uploaded" : "notUploaded"}
+              onChange={(e) => setUploaded({ uploaded: true, notUploaded: false }[e.target.value] ?? null)}
+            >
+              <MenuItem value="all">All clips</MenuItem>
+              <MenuItem value="uploaded">Uploaded</MenuItem>
+              <MenuItem value="notUploaded">Not uploaded</MenuItem>
+            </Select>
+          </div>
+          <div className="field">
+            <label className="field-label" id="local-sort-label">Sort by</label>
+            <Select fullWidth labelId="local-sort-label" id="local-sort" value={sort} onChange={(e) => setSort(e.target.value)}>
+              {SORT_GROUPS.flatMap((group, index) => [
+                index > 0 && <Divider key={index} />,
+                ...group.map((option) => (
+                  <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>
+                )),
+              ])}
+            </Select>
+          </div>
+        </FilterPanel>
+      )}
 
       {options && !options?.clipsFolder && (
         <div className="local-files-empty-state">
           <FolderOffIcon className="local-files-empty-icon" fontSize="large" />
           <h3>No clips folder set</h3>
-          <button type="button" className="local-files-gate-button" onClick={() => navigate("/settings")}>
-            Go to Settings
+          <button type="button" className="local-files-gate-button" onClick={chooseFolder}>
+            Choose Folder
           </button>
         </div>
       )}
@@ -760,7 +902,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
           hasMore={hasMore}
           onLoadMore={loadNextPage}
           scrollElement={scrollElement}
-          groupBySession={options?.groupClipsBySession !== false}
+          groupBySession={options?.groupClipsBySession !== false && DATE_SORTS.includes(sort)}
           onContextMenuAction={(clip, rect) => {
             clip ? setContextMenu(clip) : setContextMenu(null);
             setMousePosition({ x: rect.x, y: rect.y });
@@ -773,12 +915,17 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
       {!gridClips.length && !gridLoading && rootPath && initialLoadComplete && (
         <div className="local-files-empty-state">
           <FolderOffIcon className="local-files-empty-icon" fontSize="large" />
-          <h3>{loadError ? "Couldn't load clips" : "No clips found"}</h3>
+          <h3>{loadError ? "Couldn't load clips" : activeFilters ? "No matching clips" : "No clips found"}</h3>
           <p>
             {loadError
               ? "Something went wrong reading this folder. Try refreshing."
-              : "Clips saved or added to this folder will show up here."}
+              : activeFilters
+                ? "No clips match your filters."
+                : "Clips saved or added to this folder will show up here."}
           </p>
+          {!loadError && activeFilters > 0 && (
+            <Button size="small" variant="outlined" sx={{ marginTop: "10px" }} onClick={clearFilters}>Clear filters</Button>
+          )}
         </div>
       )}
 

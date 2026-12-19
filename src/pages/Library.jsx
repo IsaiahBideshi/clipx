@@ -25,7 +25,7 @@ import "overlayscrollbars/overlayscrollbars.css";
 import "./library.css";
 import fallBackThumb from "../assets/thumbnail.svg";
 import VideoPlayer from "../components/VideoPlayer";
-import RefreshButton from "../components/RefreshButton.jsx";
+import { FilterPanel, PageHero } from "../components/PageFilters.jsx";
 import CopyLinkButton from "../components/CopyLinkButton.jsx";
 import TagsAutoComplete from "../components/TagsAutoComplete.jsx";
 import ClipDetailsFields from "../components/ClipDetailsFields.jsx";
@@ -438,150 +438,141 @@ export default function Library() {
       defer
       options={{ scrollbars: { autoHide: 'scroll', theme: 'os-theme-dark' } }}
     >
-      <div className="library-hero">
-        <div className="library-hero-title">
-          <h2>Library</h2>
-          <div className="library-hero-actions">
-            <div className="clip-count">{clipTotal} clip{clipTotal === 1 ? "" : "s"}</div>
-            <RefreshButton onRefresh={() => {
-              clipsQuery.refetch();
-              uploadedGamesQuery.refetch();
-            }} />
-          </div>
-        </div>
-      </div>
-      
-      <section className="search" aria-label="Search clips">
-        <div className="search-head">
-          <h2 className="search-title">Find a clip</h2>
-          <p className="search-count"><b>{filteredClips.length}</b> of {clipTotal} match{clipTotal === 1 ? "" : "es"}</p>
-        </div>
-        <div className="search-grid">
-          <div className="field">
-            <label className="field-label" htmlFor="search-title">Clip title</label>
-            <TextField
-              fullWidth
-              id="search-title"
-              placeholder="Search by title"
-              value={draftTitle}
-              onChange={(e) => setDraftTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  applyFilters();
-                }
-              }}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon className="field-icon" />
-                  </InputAdornment>
-                ),
-              }}
-            />
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor="search-game">Game</label>
-            <AutoComplete
-              id="search-game"
-              options={gameFilterOptions}
-              filterOptions={(options) => options}
-              freeSolo
-              value={draftGame}
-              inputValue={draftGameInput}
-              onInputChange={(_e, newInputValue) => setDraftGameInput(newInputValue)}
-              onChange={(_e, newValue) => {
-                setDraftGame(newValue);
-                setDraftGameInput(newValue?.label ?? "");
-              }}
-              renderOption={(props, opt) => (
-                <li {...props} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  {opt.image && (
-                    <img
-                      src={opt.image}
-                      alt={opt.label}
-                      style={{ width: 32, height: 45, objectFit: "cover", borderRadius: 2 }}
-                    />
-                  )}
-                  <span>{opt.label}</span>
-                </li>
-              )}
-              renderInput={(params) => (
-                <SearchField
-                  {...params}
-                  loading={loadingGames}
-                  fullWidth
-                  placeholder="Search game"
-                />
-              )}
-            />
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor="search-owner">Owner</label>
-            <AutoComplete
-              id="search-owner"
-              options={ownerFilterOptions}
-              filterOptions={(options) => options}
-              isOptionEqualToValue={(option, value) => option.id === value.id}
-              value={draftOwner}
-              inputValue={ownerInput}
-              onInputChange={(_e, newInputValue) => setOwnerInput(newInputValue)}
-              onChange={(_e, newValue) => {
-                setDraftOwner(newValue);
-                setOwnerInput(newValue?.label ?? "");
-              }}
-              renderOption={({ key, ...optionProps }, option) => (
-                <li key={key} {...optionProps}>
-                  {option.label}
-                  {option.you && <span className="you-pill">YOU</span>}
-                </li>
-              )}
-              renderInput={(params) => (
-                <SearchField
-                  {...params}
-                  loading={loadingOwners}
-                  fullWidth
-                  placeholder="Search owner"
-                />
-              )}
-            />
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor="search-tags">Tags</label>
-            <TagsAutoComplete
-              options={peopleOptions}
-              value={draftTags}
-              onChange={(_e, newValue) => setDraftTags(newValue)}
-              freeSolo
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  fullWidth
-                  placeholder="People in the clip"
-                />
-              )}
-            />
-          </div>
-        </div>
-        <div className="search-actions">
+      <PageHero
+        title="Library"
+        count={clipTotal}
+        onRefresh={() => {
+          clipsQuery.refetch();
+          uploadedGamesQuery.refetch();
+        }}
+      />
+
+      <FilterPanel
+        label="Search clips"
+        onClear={clearFilters}
+        footer={
           <FormControlLabel
-            className="search-private"
             control={<Checkbox checked={draftPrivateOnly} onChange={(e) => setDraftPrivateOnly(e.target.checked)} />}
             label="Private clips only"
           />
-          <Button variant={"contained"} onClick={applyFilters}>Filter</Button>
-          <Button variant={"outlined"} onClick={clearFilters}>Clear</Button>
+        }
+      >
+        <div className="field">
+          <label className="field-label" htmlFor="search-title">Clip title</label>
+          <TextField
+            fullWidth
+            id="search-title"
+            placeholder="Search by title"
+            value={draftTitle}
+            onChange={(e) => setDraftTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                applyFilters();
+              }
+            }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon className="field-icon" />
+                </InputAdornment>
+              ),
+            }}
+          />
         </div>
-        {clipsQuery.isError && (
-          <p className="search-error" role="alert">{String(clipsQuery.error?.message ?? clipsQuery.error)}</p>
-        )}
-        {failedClipId && (
-          <p className="search-error" role="alert">
-            Couldn't open the clip.{" "}
-            <Button size="small" onClick={() => setSearchParams({ clip: failedClipId }, { replace: true })}>Try again</Button>
-          </p>
-        )}
-      </section>
+        <div className="field">
+          <label className="field-label" htmlFor="search-game">Game</label>
+          <AutoComplete
+            id="search-game"
+            options={gameFilterOptions}
+            filterOptions={(options) => options}
+            freeSolo
+            value={draftGame}
+            inputValue={draftGameInput}
+            onInputChange={(_e, newInputValue) => setDraftGameInput(newInputValue)}
+            onChange={(_e, newValue) => {
+              setDraftGame(newValue);
+              setDraftGameInput(newValue?.label ?? "");
+            }}
+            renderOption={(props, opt) => (
+              <li {...props} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                {opt.image && (
+                  <img
+                    src={opt.image}
+                    alt={opt.label}
+                    style={{ width: 32, height: 45, objectFit: "cover", borderRadius: 2 }}
+                  />
+                )}
+                <span>{opt.label}</span>
+              </li>
+            )}
+            renderInput={(params) => (
+              <SearchField
+                {...params}
+                loading={loadingGames}
+                fullWidth
+                placeholder="Search game"
+              />
+            )}
+          />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="search-owner">Owner</label>
+          <AutoComplete
+            id="search-owner"
+            options={ownerFilterOptions}
+            filterOptions={(options) => options}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
+            value={draftOwner}
+            inputValue={ownerInput}
+            onInputChange={(_e, newInputValue) => setOwnerInput(newInputValue)}
+            onChange={(_e, newValue) => {
+              setDraftOwner(newValue);
+              setOwnerInput(newValue?.label ?? "");
+            }}
+            renderOption={({ key, ...optionProps }, option) => (
+              <li key={key} {...optionProps}>
+                {option.label}
+                {option.you && <span className="you-pill">YOU</span>}
+              </li>
+            )}
+            renderInput={(params) => (
+              <SearchField
+                {...params}
+                loading={loadingOwners}
+                fullWidth
+                placeholder="Search owner"
+              />
+            )}
+          />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="search-tags">Tags</label>
+          <TagsAutoComplete
+            options={peopleOptions}
+            value={draftTags}
+            onChange={(_e, newValue) => setDraftTags(newValue)}
+            freeSolo
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                fullWidth
+                placeholder="People in the clip"
+              />
+            )}
+          />
+        </div>
+      </FilterPanel>
+
+      {clipsQuery.isError && (
+        <p className="library-error" role="alert">{String(clipsQuery.error?.message ?? clipsQuery.error)}</p>
+      )}
+      {failedClipId && (
+        <p className="library-error" role="alert">
+          Couldn't open the clip.{" "}
+          <Button size="small" onClick={() => setSearchParams({ clip: failedClipId }, { replace: true })}>Try again</Button>
+        </p>
+      )}
 
       <div className="clip-grid library-clip-grid" ref={containerRef}>
         {loadingClips
@@ -981,6 +972,8 @@ function DeleteClipDialog({clip, onClose, onDeleted}) {
       if (error) {
         throw new Error(error);
       }
+      window.clipx?.removeClipUpload?.(clip.id)
+        .catch((uploadError) => console.error("Failed to unmark the uploaded clip:", uploadError));
       onDeleted();
     } catch (err) {
       console.error("Failed to delete clip:", err);

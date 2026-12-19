@@ -5,6 +5,7 @@ import { applyClippingOptions } from "../services/obsService.js";
 import { fetchGames } from "../services/gamesApi.js";
 import { exportLogs } from "../services/logService.js";
 import { canElevate, isElevated } from "../utils/admin.js";
+import { getFolderSize } from "../utils/folderSize.js";
 
 const STARTUP_MINIMIZED_ARG = "--clipx-startup-minimized";
 
@@ -156,6 +157,15 @@ export function registerSettingsIpcHandlers() {
       console.error("ClipX: Failed to save options.json:", error);
       throw error;
     }
+  });
+
+  ipcMain.handle("get-folder-storage", async (_event, folderPath) => {
+    if (typeof folderPath !== "string" || folderPath.length === 0) {
+      throw new TypeError("get-folder-storage: folderPath must be a non-empty string");
+    }
+
+    const [size, { bsize, blocks, bavail }] = await Promise.all([getFolderSize(folderPath), fs.promises.statfs(folderPath)]);
+    return { size, free: bavail * bsize, total: blocks * bsize };
   });
 
   ipcMain.handle("get-launch-at-startup", async () => {

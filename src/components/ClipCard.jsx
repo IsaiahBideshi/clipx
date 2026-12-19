@@ -8,7 +8,10 @@ import Tooltip from '@mui/material/Tooltip';
 import CircularProgress from "@mui/material/CircularProgress";
 import DesktopWindowsIcon from "@mui/icons-material/DesktopWindows";
 import BookmarkIcon from "@mui/icons-material/Bookmark";
+import CloudUploadIcon from "@mui/icons-material/CloudUpload";
 import { getScreenCount } from "../../electron/utils/clipManifest.js";
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 function ClipCard({ clip, baseFolder, onClick, onContextMenuAction, onDelete, onRename }) {
   const [thumbSrc, setThumbSrc] = useState(() => getThumbUrl(clip.thumbnailPath) || fallBackThumb);
@@ -89,6 +92,10 @@ function ClipCard({ clip, baseFolder, onClick, onContextMenuAction, onDelete, on
       mounted = false;
     };
   }, [baseFolder, clip.path, clip.thumbnailPath]);
+
+  const fullDate = new Date(clip.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" });
+  const isRecent = Date.now() - new Date(clip.createdAt) < WEEK_MS;
+
   return (
     <div className={`clip-card ${hasThumb ? "" : "no-thumb"} ${screenCount > 1 ? "clip-card--stacked" : ""}`} onClick={onClick} onContextMenu={(e) => {
       e.preventDefault();
@@ -99,41 +106,48 @@ function ClipCard({ clip, baseFolder, onClick, onContextMenuAction, onDelete, on
         ) : (
           <div className="thumb-placeholder" />
         )}
-        {clip.isNew && <span className="clip-new-badge">New</span>}
-        {clip.collection === "saved" && (
-          <>
-            <span className="clip-saved-badge" title="Saved clip">
+        <div className="clip-badges">
+          {clip.isNew && <span className="clip-new-badge">New</span>}
+          {clip.collection === "saved" && (
+            <span className="clip-icon-badge" title="Saved clip">
               <BookmarkIcon sx={{ fontSize: 16 }} />
             </span>
-            <div className="clip-card-actions">
-              <Tooltip title="Rename clip">
-                <button
-                  type="button"
-                  className="clip-card-action"
-                  aria-label="Rename clip"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRename(clip);
-                  }}
-                >
-                  <EditIcon />
-                </button>
-              </Tooltip>
-              <Tooltip title="Delete clip">
-                <button
-                  type="button"
-                  className="clip-card-action danger"
-                  aria-label="Delete clip"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(clip);
-                  }}
-                >
-                  <DeleteIcon />
-                </button>
-              </Tooltip>
-            </div>
-          </>
+          )}
+          {clip.uploaded && (
+            <span className="clip-icon-badge" title="Uploaded to your Library">
+              <CloudUploadIcon sx={{ fontSize: 16 }} />
+            </span>
+          )}
+        </div>
+        {clip.collection === "saved" && (
+          <div className="clip-card-actions">
+            <Tooltip title="Rename clip">
+              <button
+                type="button"
+                className="clip-card-action"
+                aria-label="Rename clip"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRename(clip);
+                }}
+              >
+                <EditIcon />
+              </button>
+            </Tooltip>
+            <Tooltip title="Delete clip">
+              <button
+                type="button"
+                className="clip-card-action danger"
+                aria-label="Delete clip"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete(clip);
+                }}
+              >
+                <DeleteIcon />
+              </button>
+            </Tooltip>
+          </div>
         )}
         {screenCount > 1 && (
           <span className="clip-screens-badge" title={`${screenCount} screens`}>
@@ -142,9 +156,19 @@ function ClipCard({ clip, baseFolder, onClick, onContextMenuAction, onDelete, on
           </span>
         )}
       <div style={{ flex: 1, display: "flex", flexDirection: "row", justifyContent: "space-between", width: "100%", alignItems: "center", gap: "8px" }}>
-        <div>
+        <div className="clip-text">
           <div className="clip-name" title={clip.name}>{clip.name}</div>
-          <div className={"clip-date"}>{formatDate(clip.createdAt)}</div>
+          <div className="clip-meta">
+            {clip.gameName && (
+              <>
+                <span className="clip-game" title={clip.gameName}>{clip.gameName}</span>
+                <span>·</span>
+              </>
+            )}
+            <span>{formatSize(clip.size)}</span>
+            <span>·</span>
+            <span title={fullDate}>{isRecent ? formatDate(clip.createdAt) : fullDate}</span>
+          </div>
         </div>
         <div style={{ position: "relative", flexShrink: 0 }}>
           <MoreVertIcon className="clip-options-icon" style={{ flexShrink: 0 }} onClick={(e) => {
@@ -175,6 +199,18 @@ export function PendingClipCard({ clip }) {
 
 function getThumbUrl(thumbPath) {
   return thumbPath ? `clipx://image?path=${encodeURIComponent(thumbPath)}` : null;
+}
+
+const SIZE_UNITS = ["KB", "MB", "GB", "TB"];
+
+export function formatSize(bytes) {
+  let size = bytes / 1024;
+  let unit = 0;
+  while (size >= 1000 && unit < SIZE_UNITS.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  return `${size.toFixed(unit > 0 && size < 10 ? 1 : 0)} ${SIZE_UNITS[unit]}`;
 }
 
 export function formatDate(dateStr) {

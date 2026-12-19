@@ -8,6 +8,7 @@ import chokidar from "chokidar";
 import { getFastFileId } from "../utils/hashing.js";
 import { isSkippableMediaDirectory, isSupportedVideoFile } from "../utils/videoFiles.js";
 import { CLIP_MANIFEST_NAME, getManifestFile } from "../utils/clipManifest.js";
+import { buildClipFilter, buildClipOrder, getClipCursor, getSavedGameName, getTagKey } from "../utils/clipFilters.js";
 
 const DB_FILE_NAME = "clip-index.sqlite";
 const LEGACY_CLIPS_DATA_FILE = "clipsData.json";
@@ -86,6 +87,14 @@ function getDb() {
 
     CREATE INDEX IF NOT EXISTS idx_clips_id
       ON clips(id);
+
+    CREATE TABLE IF NOT EXISTS clip_uploads (
+      clip_id TEXT PRIMARY KEY,
+      path TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_clip_uploads_path
+      ON clip_uploads(path);
   `);
 
   const columns = new Set(db.prepare("PRAGMA table_info(clips)").all().map((column) => column.name));
@@ -137,6 +146,8 @@ function rowToClip(row) {
     thumbnailPath = null;
   }
 
+  const savedMetadata = parseJson(row.saved_metadata_json);
+
   return {
     id: row.id,
     name: row.name,
@@ -148,12 +159,17 @@ function rowToClip(row) {
     modifiedAtMs: row.modified_at_ms,
     collection: row.collection,
     thumbnailPath,
-    savedMetadata: parseJson(row.saved_metadata_json),
+    savedMetadata,
     groupPath: row.group_path || null,
     groupRole: row.group_role || null,
     sessionId: row.session_id || null,
     gameName: row.game_name || null,
     isNew: Boolean(row.is_new),
+    uploaded: Boolean(
+      getDb()
+        .prepare("SELECT 1 FROM clip_uploads WHERE path IN (?, ?)")
+        .get(row.path, savedMetadata?.originalPath || null)
+    ),
   };
 }
 
@@ -308,7 +324,7 @@ export function getSavedClip(originalPath) {
   return rowToClip(row);
 }
 
-export function moveSavedClipOriginal(oldPath, newPath) {
+export function moveClipReferences(oldPath, newPath) {
   getDb()
     .prepare(`
       UPDATE clips
@@ -316,71 +332,110 @@ export function moveSavedClipOriginal(oldPath, newPath) {
       WHERE json_extract(saved_metadata_json, '$.originalPath') = ?
     `)
     .run(normalizeStoredPath(newPath), normalizeStoredPath(oldPath));
+  getDb()
+    .prepare("UPDATE clip_uploads SET path = ? WHERE path = ?")
+    .run(normalizeStoredPath(newPath), normalizeStoredPath(oldPath));
 }
 
-export function listLocalClips(options = {}) {
-  const rootPath = normalizeStoredPath(options.rootPath);
-  const collection = options.collection === "saved" ? "saved" : "source";
-  const limit = Math.min(
-    Math.max(Number(options.limit) || DEFAULT_PAGE_SIZE, 1),
-    MAX_PAGE_SIZE
-  );
-  const cursor = options.cursor || null;
-
-  if (!rootPath) {
-    return { clips: [], nextCursor: null, hasMore: false };
-  }
-
-  const params = [rootPath];
-  let collectionClause = "";
-  let cursorClause = "";
-
-  if (collection === "saved") {
-    collectionClause = "AND collection = ?";
-    params.push("saved");
-  } else {
-    collectionClause = "AND collection IN (?, ?)";
-    params.push("saved", "source");
-  }
-
-  if (cursor?.createdAtMs != null && cursor?.id) {
-    const cursorCreatedAt = Number(cursor.createdAtMs);
-
-    if (Number.isFinite(cursorCreatedAt)) {
-      cursorClause = "AND (created_at_ms < ? OR (created_at_ms = ? AND id < ?))";
-      params.push(cursorCreatedAt, cursorCreatedAt, String(cursor.id));
-    }
-  }
-
-  params.push(limit + 1);
-
+function emitUploadChange(clipPath) {
   const rows = getDb()
     .prepare(`
-      SELECT *
-      FROM clips
-      WHERE root_path = ?
-        ${collectionClause}
-        AND missing = 0
+      SELECT * FROM clips
+      WHERE missing = 0
         AND (group_role IS NULL OR group_role != 'secondary')
+        AND (path = ? OR json_extract(saved_metadata_json, '$.originalPath') = ?)
+    `)
+    .all(clipPath, clipPath);
+  for (const row of rows) {
+    if (!isHiddenOriginal(row.path)) {
+      emitIndexEvent({ type: "updated", rootPath: row.root_path, collection: row.collection, clip: rowToClip(row) });
+    }
+  }
+}
+
+export function addClipUpload(clipPath, clipId) {
+  const normalizedPath = normalizeStoredPath(clipPath);
+  getDb().prepare("INSERT OR REPLACE INTO clip_uploads (clip_id, path) VALUES (?, ?)").run(clipId, normalizedPath);
+  emitUploadChange(normalizedPath);
+}
+
+export function removeClipUpload(clipId) {
+  const row = getDb().prepare("DELETE FROM clip_uploads WHERE clip_id = ? RETURNING path").get(clipId);
+  if (row) {
+    emitUploadChange(row.path);
+  }
+}
+
+export function forgetClipUploads(clipPath) {
+  if (!isHiddenOriginal(clipPath)) {
+    getDb().prepare("DELETE FROM clip_uploads WHERE path = ?").run(normalizeStoredPath(clipPath));
+  }
+}
+
+function getListedClipsQuery(rootPath, collection, filters) {
+  const filter = buildClipFilter(filters);
+  return {
+    from: `
+      FROM clips
+      WHERE clips.root_path = ?
+        AND clips.collection IN (?, ?)
+        AND clips.missing = 0
+        AND (clips.group_role IS NULL OR clips.group_role != 'secondary')
         AND NOT EXISTS (
           SELECT 1
           FROM clips saved
           WHERE saved.missing = 0
             AND json_extract(saved.saved_metadata_json, '$.originalPath') = +clips.path
         )
-        ${cursorClause}
-      ORDER BY created_at_ms DESC, id DESC
-      LIMIT ?
-    `)
-    .all(...params);
+        ${filter.where}
+    `,
+    params: [rootPath, "saved", collection === "saved" ? "saved" : "source", ...filter.params],
+  };
+}
+
+export function listLocalClips(options = {}) {
+  const rootPath = normalizeStoredPath(options.rootPath);
+  const sort = options.filters?.sort;
+  const limit = Math.min(
+    Math.max(Number(options.limit) || DEFAULT_PAGE_SIZE, 1),
+    MAX_PAGE_SIZE
+  );
+
+  if (!rootPath) {
+    return { clips: [], nextCursor: null, hasMore: false };
+  }
+
+  const { from, params } = getListedClipsQuery(rootPath, options.collection, options.filters);
+  const order = buildClipOrder(sort, options.cursor);
+  const rows = getDb()
+    .prepare(`SELECT clips.* ${from} ${order.where} ORDER BY ${order.orderBy} LIMIT ?`)
+    .all(...params, ...order.params, limit + 1);
 
   const pageRows = rows.slice(0, limit);
-  const lastRow = pageRows[pageRows.length - 1];
 
   return {
     clips: pageRows.map(rowToClip),
     hasMore: rows.length > limit,
-    nextCursor: lastRow ? { createdAtMs: lastRow.created_at_ms, id: lastRow.id } : null,
+    nextCursor: getClipCursor(sort, pageRows[pageRows.length - 1]),
+  };
+}
+
+export function getLocalClipSummary(options = {}) {
+  const rootPath = normalizeStoredPath(options.rootPath);
+  const filtered = getListedClipsQuery(rootPath, options.collection, options.filters);
+  const all = getListedClipsQuery(rootPath, options.collection);
+  const tags = getDb()
+    .prepare(`SELECT clips.saved_metadata_json ${all.from} AND clips.saved_metadata_json IS NOT NULL`)
+    .all(...all.params)
+    .flatMap((row) => parseJson(row.saved_metadata_json)?.tags || []);
+
+  return {
+    count: getDb().prepare(`SELECT COUNT(*) AS count ${filtered.from}`).get(...filtered.params).count,
+    games: getDb()
+      .prepare(`SELECT DISTINCT clips.game_name ${all.from} AND clips.game_name IS NOT NULL ORDER BY clips.game_name COLLATE NOCASE`)
+      .all(...all.params)
+      .map((row) => row.game_name),
+    tags: Array.from(new Map(tags.map((tag) => [getTagKey(tag), tag])).values()),
   };
 }
 
@@ -475,6 +530,7 @@ export async function upsertIndexedClip(rootPath, filePath, options = {}) {
     options.savedMetadata ||
     (collection === "saved" && !existingRow?.saved_metadata_json ? findLegacyClipMetadata(normalizedFilePath) : null);
   const { groupPath, groupRole, createdAtMs, sessionId, gameName } = getClipGroupInfo(normalizedFilePath);
+  const savedGameName = getSavedGameName(savedMetadata || parseJson(existingRow?.saved_metadata_json));
 
   getDb()
     .prepare(`
@@ -528,7 +584,7 @@ export async function upsertIndexedClip(rootPath, filePath, options = {}) {
       groupPath,
       groupRole,
       sessionId,
-      gameName,
+      gameName || savedGameName,
       options.isNew ? 1 : 0,
       options.isNew == null ? null : Number(options.isNew)
     );

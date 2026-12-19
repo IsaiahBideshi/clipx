@@ -14,14 +14,6 @@
   text-align: left;
 }
 
-.local-files-header{
-  display: flex;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 18px;
-}
-
 .local-files-page::before {
   content: "";
   position: absolute;
@@ -35,50 +27,66 @@
   z-index: -1;
 }
 
-.local-files-toggle-label {
-  margin: 0;
-  font-size: 0.82rem;
-  text-transform: uppercase;
-  letter-spacing: 0.11em;
-  color: rgba(255, 255, 255, 0.7);
-  line-height: 1;
-}
-
-.local-files-group-label {
-  margin-left: auto;
-}
-
-.local-files-toggle {
-  margin: 0;
-  vertical-align: middle;
-}
-
 .local-files-path {
-  margin: 10px 0 16px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.04);
-  color: #90caf9;
-  font-size: 0.9rem;
-  white-space: pre-wrap;
-  word-break: break-word;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+  transition: color 180ms ease;
 }
 
-.local-files-refresh {
-  margin: 0;
-  color: rgba(255, 255, 255, 0.84);
-  padding: 8px;
+.local-files-path:hover {
+  color: var(--accent);
+}
+
+.local-files-path svg {
+  flex-shrink: 0;
+  font-size: 16px;
+}
+
+.local-files-path span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.local-files-view {
+  display: flex;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 3px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.04);
-  transition: transform 180ms ease, border-color 180ms ease, background 180ms ease;
 }
 
-.local-files-refresh:hover {
-  transform: translateY(-1px);
-  border-color: rgba(144, 202, 249, 0.56);
-  background: rgba(144, 202, 249, 0.12);
+.local-files-view button {
+  padding: 0 14px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease;
+}
+
+.local-files-view button:hover {
+  color: #fff;
+}
+
+.local-files-view button[aria-pressed="true"] {
+  background: rgba(var(--accent-rgb), 0.18);
+  color: var(--accent);
 }
 
 .local-files-page {
@@ -99,6 +107,10 @@
 
 .local-files-page .clip-date {
   color: rgba(255, 255, 255, 0.6);
+}
+
+.local-files-page .clip-text {
+  min-width: 0;
 }
 
 .local-files-empty-state {

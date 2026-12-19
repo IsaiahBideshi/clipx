@@ -59,6 +59,9 @@ The main process is ESM (`"type": "module"`), and so is `api/`.
 
 - All of ClipX's own files (`options.json`, `auth-storage.json`, `taglist.json`, thumbnails, the clip index) live in userData: `%APPDATA%/ClipX` when installed, `%APPDATA%/clipx-dev` in dev, so a dev build shares no settings, login or clips with the installed app. Always build these paths from `app.getPath("userData")`, never `appData`.
 - Clip metadata lives in SQLite at `userData/clip-index.sqlite` (WAL mode, with chokidar watching the clip folders), plus a legacy `clipsData.json` in `%APPDATA%/` (in userData in dev).
+- Local Files pages through the index 60 clips at a time, so its filters and sorting run in SQL. The query parts are in `electron/utils/clipFilters.js`, next to the plain JS versions the page uses to place clips from live index events, so change both together (`tests/clipFilters.test.js` checks that they agree). `local-clips:summary` returns the match count and the games and tags to suggest.
+- `game_name` comes from the clip's `clip.json`. A saved clip has none, so it's the game picked when saving, without the release year the game search adds.
+- The `clip_uploads` table links each uploaded clip's ID in Supabase to the local file it came from. `ClipEditor.jsx` adds the row after an upload succeeds. Local Files marks a clip as uploaded when there's a row for it or for the original it was saved from. Renaming a clip or keeping one of its screens moves its rows, and deleting the clip locally or from the Library in the app removes them. Nothing marks clips uploaded before this existed, from another PC, or deleted from the Library on another PC.
 - `better-sqlite3` is a native module and must be rebuilt for Electron's ABI after a fresh `npm install` (`npm.cmd run rebuild:electron`).
 - FFmpeg comes from `ffmpeg-static`, driven through fluent-ffmpeg. The binary must stay unpacked (`asarUnpack`); `electron/utils/ffmpeg.js` rewrites the path to `app.asar.unpacked`.
 
@@ -196,7 +199,7 @@ The editor is `src/components/ClipEditor.jsx`.
 - Saving a trim writes it to `ClipX Videos/` inside the clip's folder and stores the original's path as `originalPath` in the saved clip's metadata (`saved_metadata_json`).
 - `listLocalClips` hides any clip that a saved clip which still exists points to, so the original leaves the grid and comes back when its saved clips are deleted. The editor's "View original" button (`local-clips:get-original`) opens it again, and on the original a "View saved" button (`local-clips:get-saved`) opens its newest saved clip.
 - A saved clip always opens in the viewer (game, date, rename and delete) rather than the trim editor, in either grid. Deleting the open saved clip moves to its original instead of the next clip.
-- `renameClip` and `keepClipScreen` call `moveSavedClipOriginal` so the link follows the original's file. That only updates the index, so `upsertIndexedClip` reads the legacy `clipsData.json` only for a saved clip the index has no metadata for; otherwise a refresh would put the old `originalPath` back.
+- `renameClip` and `keepClipScreen` call `moveClipReferences` so the link follows the original's file. That only updates the index, so `upsertIndexedClip` reads the legacy `clipsData.json` only for a saved clip the index has no metadata for; otherwise a refresh would put the old `originalPath` back.
 - Saves made before this (originals renamed to `[ORIGINAL] <name>`) have no `originalPath`, so those originals stay in the grid.
 
 ### Renaming and deleting
