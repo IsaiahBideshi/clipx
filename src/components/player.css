@@ -122,10 +122,64 @@
   pointer-events: none;
 }
 
+.video-player-header {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 48px 28px 16px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
+  color: #fff;
+  text-align: left;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  pointer-events: none;
+}
+
+.video-player-header-image {
+  width: 34px;
+  border-radius: 6px;
+}
+
+.video-player-header-text {
+  min-width: 0;
+}
+
+.video-player-header-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.video-player-header-details {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.video-player-header.controls-hidden {
+  opacity: 0 !important;
+  transform: translateY(-10px) !important;
+}
+
 .video-player-controls.controls-hidden {
   opacity: 0 !important;
   transform: translateY(10px) !important;
   pointer-events: none !important;
+}
+
+.video-player-shell:hover .video-player-header,
+.video-player-shell:focus-within .video-player-header {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .video-player-shell:hover .video-player-controls,
