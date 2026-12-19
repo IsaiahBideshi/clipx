@@ -123,6 +123,7 @@ contextBridge.exposeInMainWorld("clipx", {
   identifyScreens: () => ipcRenderer.invoke("clipping:identify-screens"),
   getAppIcon: (exe) => ipcRenderer.invoke("clipping:get-app-icon", exe),
   setDetectedGame: (game) => ipcRenderer.invoke("clipping:set-game", game),
+  listMicrophones: () => ipcRenderer.invoke("clipping:list-microphones"),
   listRunningApps: () => ipcRenderer.invoke("clipping:list-running-apps"),
   listGameAssignments: () => ipcRenderer.invoke("clipping:list-game-assignments"),
   assignGame: (exe, game) => ipcRenderer.invoke("clipping:assign-game", exe, game),

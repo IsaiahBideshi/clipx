@@ -11,7 +11,7 @@ import { promisify } from "util";
 import { getCachedThumbnailPath, getClipGroup, markIndexedClipMissing, upsertIndexedClip } from "./clipIndexService.js";
 import { getCurrentGame, getGameForClip, setGameForCurrentExe, startGameDetection, stopGameDetection } from "./gameDetectionService.js";
 import { findProcessPath, getForegroundWindow, listProcesses } from "../utils/foregroundWindow.js";
-import { listAudioSessionPids } from "../utils/audioSessions.js";
+import { listAudioSessionPids, listMicrophones } from "../utils/audioSessions.js";
 import { OBS_PLUGIN_NAME, PROCESS_AUDIO_INPUT_KIND, installObsPlugin } from "../utils/obsPlugin.js";
 import { isHotkeyDown, parseAccelerator } from "../utils/accelerator.js";
 import { isKeyDown } from "../utils/keyState.js";
@@ -28,6 +28,7 @@ import {
 import {
   DESKTOP_TRACK,
   MIC_TRACK,
+  findMicrophone,
   findMonitorItem,
   getDuplicateScreen,
   getFollowScreens,
@@ -57,7 +58,7 @@ const MIC_INPUT_NAME = "ClipX Microphone";
 const APP_LIST_INPUT_NAME = "ClipX App List";
 const LEGACY_TRACK_INPUT_PREFIX = "ClipX Track ";
 const OTHER_APP_INPUT_PREFIX = "ClipX Other App ";
-const OTHER_APPS_SYNC_INTERVAL_MS = 5000;
+const AUDIO_SYNC_INTERVAL_MS = 5000;
 const CONNECT_TIMEOUT_MS = 30 * 1000;
 const CONNECT_RETRY_MS = 500;
 const SAVE_TIMEOUT_MS = 20 * 1000;
@@ -79,7 +80,7 @@ let appliedOptions = null;
 let requestedOptions = null;
 let startupController = null;
 let followTimer = null;
-let otherAppsTimer = null;
+let audioSyncTimer = null;
 let savingClip = null;
 let storedOptions = {};
 let recordingWanted = false;
@@ -335,8 +336,8 @@ function handleRecorderEvent(recorder, { eventType, eventData }) {
           savedAppAudio.set(key, eventData.eventData.dir);
         }
       }
-    } else if (appliedOptions?.clipAppTracks) {
-      runOtherAppsSync();
+    } else {
+      syncAudio();
     }
   }
 
@@ -488,6 +489,7 @@ async function setupAudio(recorder, options, ensureInput, existingInputs) {
   await recorderRequest(recorder, "SetInputMute", { inputName: MIC_INPUT_NAME, inputMuted: !options.clipMic });
   await recorderRequest(recorder, "SetInputVolume", { inputName: MIC_INPUT_NAME, inputVolumeMul: 1 });
   await recorderRequest(recorder, "SetInputAudioTracks", { inputName: MIC_INPUT_NAME, inputAudioTracks: toAudioTrackMap(1, MIC_TRACK) });
+  await syncMicrophone(recorder, options);
 
   for (const inputName of existingInputs) {
     if (inputName === APP_LIST_INPUT_NAME || inputName.startsWith(LEGACY_TRACK_INPUT_PREFIX)) {
@@ -497,6 +499,23 @@ async function setupAudio(recorder, options, ensureInput, existingInputs) {
     } else if (inputName.startsWith(OTHER_APP_INPUT_PREFIX)) {
       await recorderRequest(recorder, "SetInputAudioTracks", { inputName, inputAudioTracks: toAudioTrackMap() });
     }
+  }
+}
+
+async function syncMicrophone(recorder, options) {
+  try {
+    const microphone = options.clipMicDevice ? findMicrophone(listMicrophones(), options.clipMicDevice) : null;
+    const deviceId = microphone?.id || "default";
+    if (recorder.micDeviceId === deviceId) {
+      return;
+    }
+
+    recorder.micDeviceId = deviceId;
+    await recorderRequest(recorder, "SetInputSettings", { inputName: MIC_INPUT_NAME, inputSettings: { device_id: deviceId } });
+    console.info(`ClipX: Microphone set to ${microphone?.name || "the default device"}.`);
+  } catch (error) {
+    recorder.micDeviceId = null;
+    console.error("ClipX: Failed to set the microphone:", error);
   }
 }
 
@@ -549,6 +568,17 @@ function runOtherAppsSync() {
         runOtherAppsSync();
       }
     });
+}
+
+function syncAudio() {
+  if (appliedOptions?.clipAppTracks) {
+    runOtherAppsSync();
+  }
+
+  const main = recorders.get("main");
+  if (appliedOptions?.clipMic && main?.socket && latestState.status === "ready") {
+    void syncMicrophone(main, appliedOptions);
+  }
 }
 
 async function setupRecorder(recorder, options) {
@@ -659,6 +689,7 @@ async function launchRecorders(options, signal) {
       pending: new Map(),
       screenId: recorderPlan.screenId,
       monitorItems: [],
+      micDeviceId: null,
       saveWaiter: null,
       switching: false,
     });
@@ -673,9 +704,9 @@ async function launchRecorders(options, signal) {
   console.info("ClipX: Clipping is ready.");
   emitClippingState({ status: "ready" });
   void checkClipsDrive(options.clipsFolder);
-  if (options.clipAppTracks) {
-    runOtherAppsSync();
-    otherAppsTimer = setInterval(runOtherAppsSync, OTHER_APPS_SYNC_INTERVAL_MS);
+  if (options.clipAppTracks || options.clipMic) {
+    syncAudio();
+    audioSyncTimer = setInterval(syncAudio, AUDIO_SYNC_INTERVAL_MS);
   }
 }
 
@@ -716,8 +747,8 @@ function stopObs() {
   startupController?.abort();
   startupController = null;
   stopFollowing();
-  clearInterval(otherAppsTimer);
-  otherAppsTimer = null;
+  clearInterval(audioSyncTimer);
+  audioSyncTimer = null;
 
   for (const recorder of recorders.values()) {
     const child = recorder.process;
@@ -1420,6 +1451,8 @@ async function applyOptions(next) {
       }
       throw error;
     }
+  } else {
+    syncAudio();
   }
 }
 

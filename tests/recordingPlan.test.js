@@ -6,6 +6,7 @@ import {
   describeRecorders,
   getRecordingOptions,
   estimateLoad,
+  findMicrophone,
   findMonitorItem,
   getDuplicateScreen,
   getFollowScreens,
@@ -130,6 +131,20 @@ test("keeps the mic on for people who had a mic track", () => {
   assert.equal(getRecordingOptions({ clipAppTracks: false }).clipAppTracks, false);
   assert.equal(getRecordingOptions({ clipAudioTracks: [{ kind: "game" }, { kind: "mic" }] }).clipMic, true);
   assert.equal(getRecordingOptions({ clipAudioTracks: [{ kind: "mic" }], clipMic: false }).clipMic, false);
+});
+
+test("uses the chosen mic while it's plugged in, even on another USB port", () => {
+  const headset = { id: "a", name: "Microphone (Headset)" };
+  const yeti = { id: "b", name: "Microphone (Yeti)" };
+  const movedYeti = { id: "c", name: "Microphone (2- Yeti)" };
+
+  assert.equal(getRecordingOptions({}).clipMicDevice, null);
+  assert.deepEqual(getRecordingOptions({ clipMicDevice: yeti }).clipMicDevice, yeti);
+  assert.equal(findMicrophone([headset, yeti], null), null);
+  assert.equal(findMicrophone([headset, movedYeti, yeti], yeti), yeti);
+  assert.equal(findMicrophone([headset], yeti), null);
+  assert.equal(findMicrophone([headset, movedYeti], yeti), movedYeti);
+  assert.equal(findMicrophone([headset, yeti], movedYeti), yeti);
 });
 
 test("captures each process playing sound once, named after its app", () => {

@@ -17,6 +17,7 @@ import {
   listRunningApps,
   removeGameAssignment,
 } from "../services/gameDetectionService.js";
+import { listMicrophones } from "../utils/audioSessions.js";
 
 export function registerClippingIpcHandlers() {
   ipcMain.handle("clipping:get-state", () => getClippingState());
@@ -28,6 +29,7 @@ export function registerClippingIpcHandlers() {
   ipcMain.handle("clipping:stop-recording", () => stopRecording());
   ipcMain.handle("clipping:pause-recording", () => pauseRecording());
   ipcMain.handle("clipping:resume-recording", () => resumeRecording());
+  ipcMain.handle("clipping:list-microphones", () => listMicrophones());
   ipcMain.handle("clipping:list-running-apps", () => listRunningApps());
   ipcMain.handle("clipping:list-game-assignments", () => listGameAssignments());
   ipcMain.handle("clipping:assign-game", (_event, exe, game) => assignGameToExe(String(exe || ""), game));

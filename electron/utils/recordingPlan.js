@@ -21,6 +21,7 @@ export const DEFAULT_RECORDING_OPTIONS = {
   clipSecondaryFps: 30,
   clipSecondaryBitrate: 6,
   clipMic: false,
+  clipMicDevice: null,
   clipAppTracks: true,
   clipDetectGame: true,
   clipToastEnabled: true,
@@ -219,6 +220,19 @@ export function pickAudioProcesses(sessionPids, processes) {
       const app = [process, ...ancestorsOf(process)].find((candidate) => !APP_HOST_EXES.includes(toKey(candidate.exeName))) || process;
       return { ...process, appExe: app.exeName, appName: String(app.exeName || "").replace(/\.exe$/i, "").replace(/\.root$/i, "") };
     });
+}
+
+function getMicrophoneBaseName(name) {
+  return String(name || "").replace(/\(\d+- /, "(");
+}
+
+export function findMicrophone(microphones, chosen) {
+  if (!chosen?.id) {
+    return null;
+  }
+  return microphones.find((microphone) => microphone.id === chosen.id)
+    || microphones.find((microphone) => getMicrophoneBaseName(microphone.name) === getMicrophoneBaseName(chosen.name))
+    || null;
 }
 
 export function toAudioTrackMap(...indexes) {
