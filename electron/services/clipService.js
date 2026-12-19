@@ -10,7 +10,7 @@ import { rename } from "fs/promises";
 import { resolveFfmpegPath } from "../utils/ffmpeg.js";
 import { STREAM_COPY_BITRATE, renderStreamCopy } from "../utils/streamCopy.js";
 import { uploadClipFiles, deleteClipBlobs } from "../utils/clipUpload.js";
-import { getIndexedClipData, setIndexedClipMetadata, markIndexedClipMissing, getWatchedRootForPath, upsertIndexedClip, getCachedThumbnailPath, getClipGroup, moveSavedClipOriginal, isIndexedClipNew, getLegacyClipDataPath } from "./clipIndexService.js";
+import { getIndexedClipData, setIndexedClipMetadata, markIndexedClipMissing, getWatchedRootForPath, upsertIndexedClip, getCachedThumbnailPath, getClipGroup, forgetClipUploads, moveClipReferences, isIndexedClipNew, getLegacyClipDataPath } from "./clipIndexService.js";
 import { CLIP_MANIFEST_NAME, getManifestFile, keepManifestFile, removeManifestFile, renameManifestFile } from "../utils/clipManifest.js";
 import { renderClipSegment, killOnAbort } from "../utils/clipRender.js";
 import { copyScreenAudio } from "../utils/screenAudio.js";
@@ -540,7 +540,7 @@ export async function renameClip(clipPath, newName) {
       .catch((error) => console.error("ClipX: Failed to update clip manifest after rename:", error));
 
     const root = getWatchedRootForPath(newClipPath) || clipDir;
-    moveSavedClipOriginal(clipPath, newClipPath);
+    moveClipReferences(clipPath, newClipPath);
     await upsertIndexedClip(root, newClipPath, {
       emitChange: true,
       isNew,
@@ -574,6 +574,7 @@ export async function deleteClip(clipPath) {
   }
 
   await deleteClipFile(clipPath);
+  forgetClipUploads(clipPath);
   if (entry?.role === "secondary") {
     await updateClipManifest(group.path, (manifest) => removeManifestFile(manifest, entry.file));
   } else if (entry) {
@@ -594,6 +595,7 @@ export async function deleteClipGroup(clipPath) {
   for (const file of group.files) {
     await deleteClipFile(file.path);
   }
+  forgetClipUploads(clipPath);
   await removeClipManifest(group.path);
 }
 
@@ -646,7 +648,7 @@ export async function keepClipScreen(clipPath, screen) {
     .catch((error) => console.error("ClipX: Failed to update clip manifest after keeping a screen:", error));
 
   const root = getWatchedRootForPath(keptPath) || group.path;
-  moveSavedClipOriginal(primary.path, keptPath);
+  moveClipReferences(primary.path, keptPath);
   for (const file of left) {
     await upsertIndexedClip(root, file.path, { emitChange: true })
       .catch((error) => console.error("ClipX: Failed to index a screen that couldn't be deleted:", error));

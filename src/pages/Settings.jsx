@@ -1,7 +1,7 @@
 import './settings.css';
 
 import {useEffect, useState} from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import CircularProgress from '@mui/material/CircularProgress';
 import FormGroup from "@mui/material/FormGroup";
 import FormControlLabel from "@mui/material/FormControlLabel";
@@ -10,6 +10,7 @@ import Button from "@mui/material/Button";
 import ArticleOutlinedIcon from "@mui/icons-material/ArticleOutlined";
 import changelog from "../../CHANGELOG.md?raw";
 import ChangelogModal from "../components/ChangelogModal.jsx";
+import { formatSize } from "../components/ClipCard.jsx";
 
 
 export async function getOptions() {
@@ -71,6 +72,45 @@ async function getLaunchAtStartup() {
     console.error("Failed to load launch at startup setting:", err);
     return false;
   }
+}
+
+function getStorageLevel(used) {
+  if (used >= 0.9) return "full";
+  return used >= 0.75 ? "high" : "ok";
+}
+
+function ClipsStorage({ folder }) {
+  const { data: storage, isError } = useQuery({
+    queryKey: ["settings", "storage", folder],
+    queryFn: () => window.clipx.getFolderStorage(folder),
+    refetchOnMount: "always",
+  });
+
+  if (!storage) {
+    return <p className="storage-text">{isError ? "Couldn't read this folder's storage." : "Checking storage…"}</p>;
+  }
+
+  const used = (storage.total - storage.free) / storage.total;
+  const clips = Math.min(used, storage.size / storage.total);
+  return (
+    <div className={`storage storage--${getStorageLevel(used)}`}>
+      <div
+        className="storage-bar"
+        role="meter"
+        aria-label="Drive space used"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(used * 100)}
+      >
+        <div className="storage-bar-clips" style={{ width: `${clips * 100}%` }} />
+        <div className="storage-bar-other" style={{ width: `${(used - clips) * 100}%` }} />
+      </div>
+      <div className="storage-text">
+        <span><b>{formatSize(storage.size)}</b> of clips</span>
+        <span>{formatSize(storage.free)} free of {formatSize(storage.total)}</span>
+      </div>
+    </div>
+  );
 }
 
 export default function Settings() {
@@ -356,6 +396,7 @@ export default function Settings() {
                 <span className="folder-path">{options.clipsFolder || "Not Set"}</span>
                 <Button id={"pick-folder"} variant={"contained"} onClick={pickFolder}>Choose Folder</Button>
               </div>
+              {options.clipsFolder && <ClipsStorage folder={options.clipsFolder} />}
             </section>
 
             <section className="settings-card">

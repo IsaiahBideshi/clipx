@@ -685,6 +685,8 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
           return;
         }
 
+        window.clipx.addClipUpload(clip.path, clipId)
+          .catch((uploadError) => console.error("Failed to mark the clip as uploaded:", uploadError));
         onUploadQueueEvent?.({
           type: "success",
           id: uploadId,

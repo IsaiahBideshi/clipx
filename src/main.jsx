@@ -19,8 +19,8 @@ createRoot(document.getElementById('root')).render(
         buster: "local-options",
         dehydrateOptions: {
           shouldDehydrateQuery: (query) => {
-            const [scope, resource, , , cursor] = query.queryKey;
-            if (scope === "localFiles" && resource === "clips" && cursor !== null) {
+            const [scope, resource, , , cursor, , filters] = query.queryKey;
+            if (scope === "localFiles" && resource === "clips" && (cursor !== null || filters !== null)) {
               return false;
             }
             if (scope === "localFiles" && resource === "options") {

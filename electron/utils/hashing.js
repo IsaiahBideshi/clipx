@@ -1,6 +1,11 @@
 import crypto from "crypto";
 import fs from "fs";
 
+export function isSameFileContent(fileId, otherFileId) {
+  const getContent = (id) => String(id).split(":").filter((_part, index) => index !== 1).join(":");
+  return getContent(fileId) === getContent(otherFileId);
+}
+
 export async function getFastFileId(filePath, stats, bytesToRead = 256 * 1024) {
   const fd = await fs.promises.open(filePath, "r");
   try {

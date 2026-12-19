@@ -126,6 +126,54 @@
   word-break: break-word;
 }
 
+.storage {
+  --storage-color: var(--accent);
+  margin-top: 14px;
+}
+
+.storage--high {
+  --storage-color: #ffc107;
+}
+
+.storage--full {
+  --storage-color: #f87171;
+}
+
+.storage-bar {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.storage-bar-clips,
+.storage-bar-other {
+  background: var(--storage-color);
+}
+
+.storage-bar-clips {
+  min-width: 4px;
+}
+
+.storage-bar-other {
+  opacity: 0.45;
+}
+
+.storage-text {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  color: #d4d7dd;
+  font-size: 0.85rem;
+}
+
+.storage-text b {
+  color: #fff;
+}
+
 .state-loader {
   display: flex;
   justify-content: center;

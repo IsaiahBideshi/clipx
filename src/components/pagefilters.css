@@ -1,0 +1,164 @@
+.page-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  width: 90%;
+  margin: 0 auto 22px;
+}
+
+.page-hero-heading {
+  min-width: 0;
+}
+
+.page-hero-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.page-hero h2 {
+  margin: 0;
+  line-height: 1;
+  font-size: clamp(1.45rem, 2.5vw, 2rem);
+  color: #f7f8ff;
+}
+
+.clip-count {
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 6px 14px;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.page-hero .refresh-button .MuiSvgIcon-root {
+  color: rgba(255, 255, 255, 0.7);
+  transition: color 180ms ease, transform 180ms ease;
+}
+
+.page-hero .refresh-button:not(.spinning):hover .MuiSvgIcon-root {
+  color: #90caf9;
+  transform: rotate(60deg);
+}
+
+.page-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.page-hero-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.84);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 180ms ease, background 180ms ease;
+}
+
+.page-hero-filters svg {
+  font-size: 18px;
+}
+
+.page-hero-filters:hover,
+.page-hero-filters.open {
+  border-color: rgba(var(--accent-rgb), 0.56);
+  background: rgba(var(--accent-rgb), 0.12);
+}
+
+.page-hero-filters-count {
+  min-width: 18px;
+  padding: 1px 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #0f1015;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.search {
+  box-sizing: border-box;
+  width: 90%;
+  margin: 0 auto 22px;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.26);
+  padding: 20px 24px;
+}
+
+.search-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.search .field {
+  min-width: 0;
+}
+
+.search .field-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #f7f8ff;
+}
+
+.search .field-icon {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 20px;
+}
+
+.search .MuiOutlinedInput-root {
+  min-height: 44px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.search .MuiAutocomplete-root .MuiOutlinedInput-root {
+  padding: 0 9px;
+}
+
+.search .MuiAutocomplete-root .MuiOutlinedInput-root .MuiAutocomplete-input {
+  padding-top: 11px;
+  padding-bottom: 11px;
+}
+
+.search .MuiOutlinedInput-input {
+  padding-top: 11px;
+  padding-bottom: 11px;
+}
+
+.search-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  margin-top: 14px;
+}
+
+.search-actions .MuiFormControlLabel-label {
+  font-size: 0.9rem;
+}
+
+.search-actions .search-clear {
+  margin-left: auto;
+}

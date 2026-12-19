@@ -1,7 +1,7 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
 
 import { generateThumbnail, scanFolder, openInExplorer } from "../services/fileService.js";
-import { clipIndexEvents, getClipGroup, getOriginalClip, getSavedClip, listLocalClips, markIndexedClipSeen, refreshLocalClipIndex } from "../services/clipIndexService.js";
+import { addClipUpload, clipIndexEvents, getClipGroup, getLocalClipSummary, getOriginalClip, getSavedClip, listLocalClips, markIndexedClipSeen, refreshLocalClipIndex, removeClipUpload } from "../services/clipIndexService.js";
 
 let clipIndexForwarderRegistered = false;
 
@@ -39,8 +39,8 @@ export function registerFileIpcHandlers() {
 
 
 
-  ipcMain.handle("pick-folder", async () => {
-    const result = await dialog.showOpenDialog({
+  ipcMain.handle("pick-folder", async (event) => {
+    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
       properties: ["openDirectory"],
     });
 
@@ -63,6 +63,10 @@ export function registerFileIpcHandlers() {
     return listLocalClips(options);
   });
 
+  ipcMain.handle("local-clips:summary", async (_event, options) => {
+    return getLocalClipSummary(options);
+  });
+
   ipcMain.handle("local-clips:refresh-index", async (_event, options) => {
     return await refreshLocalClipIndex(options);
   });
@@ -82,6 +86,18 @@ export function registerFileIpcHandlers() {
   ipcMain.handle("local-clips:mark-seen", async (_event, clipPath) => {
     if (typeof clipPath === "string") {
       markIndexedClipSeen(clipPath);
+    }
+  });
+
+  ipcMain.handle("local-clips:add-upload", async (_event, clipPath, clipId) => {
+    if (typeof clipPath === "string" && typeof clipId === "string") {
+      addClipUpload(clipPath, clipId);
+    }
+  });
+
+  ipcMain.handle("local-clips:remove-upload", async (_event, clipId) => {
+    if (typeof clipId === "string") {
+      removeClipUpload(clipId);
     }
   });
 

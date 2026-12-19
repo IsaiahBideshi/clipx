@@ -8,7 +8,7 @@ import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { promisify } from "util";
 
-import { getCachedThumbnailPath, getClipGroup, markIndexedClipMissing, upsertIndexedClip } from "./clipIndexService.js";
+import { getCachedThumbnailPath, getClipGroup, keepUploadsDuring, markIndexedClipMissing, upsertIndexedClip } from "./clipIndexService.js";
 import { getCurrentGame, getGameForClip, setGameForCurrentExe, startGameDetection, stopGameDetection } from "./gameDetectionService.js";
 import { findProcessPath, getForegroundWindow, listProcesses } from "../utils/foregroundWindow.js";
 import { listAudioSessionPids, listMicrophones } from "../utils/audioSessions.js";
@@ -968,7 +968,7 @@ async function finalizeClip(take, savedFiles, options, duplicate, { game, sessio
   const copyIndex = duplicate?.keep === "screen" ? secondaries.findIndex((saved) => saved.recorder.screenId === duplicate.screenId) : -1;
   const primaryPath = path.join(clipDir, manifest.files[0].file);
   if (copyIndex !== -1) {
-    void moveAudioToScreen(options.clipsFolder, primaryPath, manifest.files[copyIndex + 1].file).then(() => prepareClipTracks(primaryPath, Boolean(audioTracks)));
+    void keepUploadsDuring(primaryPath, () => moveAudioToScreen(options.clipsFolder, primaryPath, manifest.files[copyIndex + 1].file)).then(() => prepareClipTracks(primaryPath, Boolean(audioTracks)));
   } else {
     prepareClipTracks(primaryPath, Boolean(audioTracks));
   }

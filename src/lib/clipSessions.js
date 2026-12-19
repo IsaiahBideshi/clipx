@@ -14,8 +14,9 @@ export function groupClipSessions(clips) {
 }
 
 export function formatSessionTime(clips) {
-  const start = new Date(clips[clips.length - 1].createdAt);
-  const end = new Date(clips[0].createdAt);
+  const times = clips.map((clip) => new Date(clip.createdAt).getTime());
+  const start = new Date(Math.min(...times));
+  const end = new Date(Math.max(...times));
   const day = start.toLocaleDateString(undefined, {
     weekday: "short",
     month: "short",
