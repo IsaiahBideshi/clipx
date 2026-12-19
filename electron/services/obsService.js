@@ -839,7 +839,7 @@ async function moveAudioToScreen(clipsFolder, primaryPath, screenFile) {
       const manifest = keepManifestFile(group.manifest, screenFile, primary.file, others);
       await fs.promises.writeFile(path.join(group.path, CLIP_MANIFEST_NAME), JSON.stringify(manifest, null, 2), "utf-8");
     } finally {
-      await upsertIndexedClip(clipsFolder, primaryPath, { emitChange: true });
+      await upsertIndexedClip(clipsFolder, primaryPath, { emitChange: true, keepUploads: true });
     }
   } catch (error) {
     console.error("ClipX: Failed to move the clip's audio to its screen file:", error);

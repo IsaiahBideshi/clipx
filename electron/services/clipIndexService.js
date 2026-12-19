@@ -5,10 +5,10 @@ import path from "path";
 import Database from "better-sqlite3";
 import chokidar from "chokidar";
 
-import { getFastFileId } from "../utils/hashing.js";
+import { getFastFileId, isSameFileContent } from "../utils/hashing.js";
 import { isSkippableMediaDirectory, isSupportedVideoFile } from "../utils/videoFiles.js";
 import { CLIP_MANIFEST_NAME, getManifestFile } from "../utils/clipManifest.js";
-import { buildClipFilter, buildClipOrder, getClipCursor, getSavedGameName, getTagKey } from "../utils/clipFilters.js";
+import { buildClipFilter, buildClipOrder, foldCase, getClipCursor, getSavedGameName, getTagKey } from "../utils/clipFilters.js";
 
 const DB_FILE_NAME = "clip-index.sqlite";
 const LEGACY_CLIPS_DATA_FILE = "clipsData.json";
@@ -66,6 +66,7 @@ function getDb() {
   }
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
+  db.function("fold_case", { deterministic: true }, foldCase);
   db.exec(`
     CREATE TABLE IF NOT EXISTS clips (
       path TEXT PRIMARY KEY,
@@ -325,6 +326,12 @@ export function getSavedClip(originalPath) {
 }
 
 export function moveClipReferences(oldPath, newPath) {
+  if (oldPath === newPath) {
+    return;
+  }
+
+  getDb().prepare("DELETE FROM clips WHERE path = ?").run(normalizeStoredPath(newPath));
+  getDb().prepare("DELETE FROM clip_uploads WHERE path = ?").run(normalizeStoredPath(newPath));
   getDb()
     .prepare(`
       UPDATE clips
@@ -531,6 +538,9 @@ export async function upsertIndexedClip(rootPath, filePath, options = {}) {
     (collection === "saved" && !existingRow?.saved_metadata_json ? findLegacyClipMetadata(normalizedFilePath) : null);
   const { groupPath, groupRole, createdAtMs, sessionId, gameName } = getClipGroupInfo(normalizedFilePath);
   const savedGameName = getSavedGameName(savedMetadata || parseJson(existingRow?.saved_metadata_json));
+  if (existingRow && !options.keepUploads && !isSameFileContent(existingRow.id, id)) {
+    forgetClipUploads(normalizedFilePath);
+  }
 
   getDb()
     .prepare(`

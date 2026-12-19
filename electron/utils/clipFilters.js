@@ -7,6 +7,10 @@ const SORTS = {
   nameDesc: { column: "name", field: "name", descending: true },
 };
 
+export function foldCase(text) {
+  return String(text).toLowerCase();
+}
+
 function getSort(sort) {
   return SORTS[sort] || SORTS.newest;
 }
@@ -25,8 +29,8 @@ export function buildClipFilter({ name, game, uploaded, tags } = {}) {
   const params = [];
 
   if (name) {
-    clauses.push("AND instr(lower(clips.name), lower(?)) > 0");
-    params.push(String(name));
+    clauses.push("AND instr(fold_case(clips.name), ?) > 0");
+    params.push(foldCase(name));
   }
   if (game) {
     clauses.push("AND clips.game_name = ?");
@@ -54,7 +58,7 @@ export function buildClipFilter({ name, game, uploaded, tags } = {}) {
 
 export function buildClipOrder(sort, cursor) {
   const { column, descending } = getSort(sort);
-  const value = column === "name" ? "clips.name COLLATE NOCASE" : `clips.${column}`;
+  const value = column === "name" ? "fold_case(clips.name)" : `clips.${column}`;
   const direction = descending ? "DESC" : "ASC";
   const after = descending ? "<" : ">";
   const hasCursor = cursor?.value != null && Boolean(cursor.path);
@@ -67,12 +71,17 @@ export function buildClipOrder(sort, cursor) {
 }
 
 export function getClipCursor(sort, row) {
-  return row ? { value: row[getSort(sort).column], path: row.path } : null;
+  if (!row) {
+    return null;
+  }
+
+  const { column } = getSort(sort);
+  return { value: column === "name" ? foldCase(row.name) : row[column], path: row.path };
 }
 
 export function matchesClipFilter(clip, { name, game, uploaded, tags } = {}) {
   return (
-    (!name || String(clip.name).toLowerCase().includes(name.toLowerCase())) &&
+    (!name || foldCase(clip.name).includes(foldCase(name))) &&
     (!game || clip.gameName === game) &&
     (uploaded == null || Boolean(clip.uploaded) === uploaded) &&
     (!tags?.length || (clip.savedMetadata?.tags || []).some((tag) => tags.some((wanted) => getTagKey(wanted) === getTagKey(tag))))
@@ -85,7 +94,7 @@ function compareValues(a, b) {
 
 export function compareClips(sort, a, b) {
   const { field, descending } = getSort(sort);
-  const valueOf = (clip) => (field === "name" ? String(clip.name || "").toLowerCase() : Number(clip[field] || 0));
+  const valueOf = (clip) => (field === "name" ? foldCase(clip.name) : Number(clip[field] || 0));
   const order = compareValues(valueOf(a), valueOf(b)) || compareValues(a.path, b.path);
   return descending ? -order : order;
 }

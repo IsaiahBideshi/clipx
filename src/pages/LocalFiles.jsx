@@ -411,6 +411,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
     const view = JSON.stringify([rootPath, collection, refreshTick]);
     if (loadedViewRef.current === view) {
       setNewClipPaths([]);
+      setLoadingPage(false);
       loadPage({ reset: true });
       return;
     }
