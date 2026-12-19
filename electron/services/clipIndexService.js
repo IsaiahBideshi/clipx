@@ -21,6 +21,7 @@ let db = null;
 const watcherByRootPath = new Map();
 const reconcileByRootPath = new Map();
 const liveEventTimers = new Map();
+const rewritingPaths = new Set();
 let legacyClipDataCache = null;
 let legacyClipDataCacheMs = 0;
 
@@ -507,6 +508,16 @@ export function setIndexedClipMetadata(clipPath, metadata) {
     .run(JSON.stringify(metadata), Date.now(), normalizeStoredPath(clipPath));
 }
 
+export async function keepUploadsDuring(filePath, rewrite) {
+  const normalizedFilePath = normalizeStoredPath(filePath);
+  rewritingPaths.add(normalizedFilePath);
+  try {
+    return await rewrite();
+  } finally {
+    rewritingPaths.delete(normalizedFilePath);
+  }
+}
+
 export async function upsertIndexedClip(rootPath, filePath, options = {}) {
   const normalizedRootPath = normalizeStoredPath(rootPath);
   const normalizedFilePath = normalizeStoredPath(filePath);
@@ -515,6 +526,7 @@ export async function upsertIndexedClip(rootPath, filePath, options = {}) {
     return null;
   }
 
+  const rewriting = rewritingPaths.has(normalizedFilePath);
   let stats;
   try {
     stats = await fs.promises.stat(normalizedFilePath);
@@ -538,7 +550,7 @@ export async function upsertIndexedClip(rootPath, filePath, options = {}) {
     (collection === "saved" && !existingRow?.saved_metadata_json ? findLegacyClipMetadata(normalizedFilePath) : null);
   const { groupPath, groupRole, createdAtMs, sessionId, gameName } = getClipGroupInfo(normalizedFilePath);
   const savedGameName = getSavedGameName(savedMetadata || parseJson(existingRow?.saved_metadata_json));
-  if (existingRow && !options.keepUploads && !isSameFileContent(existingRow.id, id)) {
+  if (existingRow && !rewriting && !rewritingPaths.has(normalizedFilePath) && !isSameFileContent(existingRow.id, id)) {
     forgetClipUploads(normalizedFilePath);
   }
 

@@ -8,7 +8,7 @@ import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { promisify } from "util";
 
-import { getCachedThumbnailPath, getClipGroup, markIndexedClipMissing, upsertIndexedClip } from "./clipIndexService.js";
+import { getCachedThumbnailPath, getClipGroup, keepUploadsDuring, markIndexedClipMissing, upsertIndexedClip } from "./clipIndexService.js";
 import { getCurrentGame, getGameForClip, setGameForCurrentExe, startGameDetection, stopGameDetection } from "./gameDetectionService.js";
 import { findProcessPath, getForegroundWindow, listProcesses } from "../utils/foregroundWindow.js";
 import { listAudioSessionPids, listMicrophones } from "../utils/audioSessions.js";
@@ -839,7 +839,7 @@ async function moveAudioToScreen(clipsFolder, primaryPath, screenFile) {
       const manifest = keepManifestFile(group.manifest, screenFile, primary.file, others);
       await fs.promises.writeFile(path.join(group.path, CLIP_MANIFEST_NAME), JSON.stringify(manifest, null, 2), "utf-8");
     } finally {
-      await upsertIndexedClip(clipsFolder, primaryPath, { emitChange: true, keepUploads: true });
+      await upsertIndexedClip(clipsFolder, primaryPath, { emitChange: true });
     }
   } catch (error) {
     console.error("ClipX: Failed to move the clip's audio to its screen file:", error);
@@ -968,7 +968,7 @@ async function finalizeClip(take, savedFiles, options, duplicate, { game, sessio
   const copyIndex = duplicate?.keep === "screen" ? secondaries.findIndex((saved) => saved.recorder.screenId === duplicate.screenId) : -1;
   const primaryPath = path.join(clipDir, manifest.files[0].file);
   if (copyIndex !== -1) {
-    void moveAudioToScreen(options.clipsFolder, primaryPath, manifest.files[copyIndex + 1].file).then(() => prepareClipTracks(primaryPath, Boolean(audioTracks)));
+    void keepUploadsDuring(primaryPath, () => moveAudioToScreen(options.clipsFolder, primaryPath, manifest.files[copyIndex + 1].file)).then(() => prepareClipTracks(primaryPath, Boolean(audioTracks)));
   } else {
     prepareClipTracks(primaryPath, Boolean(audioTracks));
   }
