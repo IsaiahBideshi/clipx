@@ -1095,6 +1095,17 @@ export function VideoPreview({clip, onClose, onPrevClip, onNextClip, onEdit, onD
               originalSrc={originalUrl || undefined}
               volume={volume}
               muted={muted}
+              header={
+                <>
+                  {gamesSrc?.image && <img className="video-player-header-image" src={gamesSrc.image} alt="" />}
+                  <div className="video-player-header-text">
+                    <div className="video-player-header-title">{clip.title || "Untitled clip"}</div>
+                    <div className="video-player-header-details">
+                      {[gamesSrc?.label, clip.created_at && new Date(clip.created_at).toLocaleDateString(undefined, { dateStyle: "medium" })].filter(Boolean).join(" · ")}
+                    </div>
+                  </div>
+                </>
+              }
               showSkipButtons
               onPrevClip={onPrevClip}
               onNextClip={onNextClip}

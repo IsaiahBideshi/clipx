@@ -24,6 +24,7 @@ import CenterFocusStrongIcon from "@mui/icons-material/CenterFocusStrong";
 import HistoryIcon from "@mui/icons-material/History";
 import fallBackThumb from "../assets/thumbnail.svg";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
+import { useBackdropClose } from "../lib/modalClose.js";
 
 
 function getEditableClipName(fileName) {
@@ -98,8 +99,7 @@ export default function ClipEditor({
   saving
 }) {
   const playerRef = useRef(null);
-  const editorRef = useRef(null);
-  const uploadMenuRef = useRef(null);
+  const backdropProps = useBackdropClose(onClose, true);
 
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
@@ -214,25 +214,6 @@ export default function ClipEditor({
       cancelledRef.cancelled = true;
     };
   }, [clip.path]);
-
-  useEffect(() => {
-    function handleClickOutside(event) {
-      if (
-          editorRef.current && 
-          !editorRef.current.contains(event.target) && 
-          uploadMenuRef.current && 
-          !uploadMenuRef.current.contains(event.target) &&
-          !event.target.closest?.(".MuiPopover-root, .MuiPopper-root, .nav-notifications, .delete-modal")
-      ) {
-        onClose();
-      }
-    }
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, []);
 
   // When video loads
   function handleLoadedMetadata(d) {
@@ -372,9 +353,9 @@ export default function ClipEditor({
   }, [isSavedClip, clip.path]);
 
   return (
-    <div className="clip-editor-container">
+    <div className="clip-editor-container" {...backdropProps}>
       
-      <div className={"clip-editor"} tabIndex={-1} ref={editorRef}>
+      <div className={"clip-editor"} tabIndex={-1}>
         <button className={"close-preview-btn"} onClick={onClose}>
           <CloseIcon fontSize={"large"} />
         </button>
@@ -480,7 +461,7 @@ export default function ClipEditor({
       </div>
 
       {!isSavedClip && (
-        <div className="upload-container" ref={uploadMenuRef}>
+        <div className="upload-container">
           <UploadMenu
             clip={clip}
             group={group}

@@ -34,6 +34,7 @@ export default function VideoPlayer({
   endTime = Infinity,
   showSkipButtons = false,
   className,
+  header,
   onNextClip,
   onPrevClip,
   onLoadedMetadata,
@@ -417,6 +418,10 @@ export default function VideoPlayer({
         onDoubleClick={toggleFullscreen}
         poster={poster}
       />
+
+      {header && (
+        <div className={`video-player-header ${shouldUseIdleUi ? "controls-hidden" : ""}`}>{header}</div>
+      )}
 
       <div className={`video-player-controls ${shouldUseIdleUi ? "controls-hidden" : ""}`} onClick={(e) => e.stopPropagation()}>
         <div className="video-progress-row">
