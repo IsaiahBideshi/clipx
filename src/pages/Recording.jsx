@@ -38,6 +38,7 @@ import {
   clampClipSeconds,
   describeRecorders,
   estimateLoad,
+  findMicrophone,
   getEnabledScreens,
   getRecordingOptions,
   planRecorders,
@@ -363,6 +364,7 @@ export default function Recording() {
   const [capturingHotkey, setCapturingHotkey] = useState(false);
   const [changingGame, setChangingGame] = useState(false);
   const [showingAssignments, setShowingAssignments] = useState(false);
+  const [microphones, setMicrophones] = useState(null);
   const loadedRef = useRef(false);
   const clippingState = useClippingState();
   const { session, loading: authLoading } = useAuthSession();
@@ -376,6 +378,8 @@ export default function Recording() {
   const multipleScreens = screens.length > 1;
   const detected = clippingState?.game || null;
   const gameName = detected?.game?.name || detected?.name;
+  const chosenMic = recording.clipMicDevice;
+  const connectedMic = findMicrophone(microphones || [], chosenMic);
   const recordingStatus = clippingState?.recordingStatus || null;
   const recordingActive = recordingStatus === "on" || recordingStatus === "paused";
   const recordTone = recordingActive ? "on" : recordingStatus ? "busy" : "off";
@@ -383,6 +387,18 @@ export default function Recording() {
   function updateOption(key, value) {
     setOptions((previous) => ({ ...(previous || {}), [key]: value }));
   }
+
+  function loadMicrophones() {
+    window.clipx?.listMicrophones?.()
+      .then(setMicrophones)
+      .catch((err) => console.error("Failed to list microphones:", err));
+  }
+
+  useEffect(() => {
+    loadMicrophones();
+    navigator.mediaDevices?.addEventListener("devicechange", loadMicrophones);
+    return () => navigator.mediaDevices?.removeEventListener("devicechange", loadMicrophones);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -607,14 +623,32 @@ export default function Recording() {
 
         <section className="settings-card recording-card--wide">
           <h4>Audio</h4>
-          <div className="recording-checks">
+          <div className="recording-row">
             <FormControlLabel
               control={<Checkbox checked={recording.clipMic} onChange={(event) => updateOption("clipMic", event.target.checked)} />}
               label="Record my microphone"
             />
+            <FormControl size="small" disabled={!recording.clipMic}>
+              <Select
+                value={connectedMic?.id || chosenMic?.id || "default"}
+                inputProps={{ "aria-label": "Microphone" }}
+                onOpen={loadMicrophones}
+                onChange={(event) => updateOption("clipMicDevice", microphones?.find((microphone) => microphone.id === event.target.value) || null)}
+              >
+                <MenuItem value="default">Default microphone</MenuItem>
+                {(microphones || []).map((microphone) => (
+                  <MenuItem key={microphone.id} value={microphone.id}>{microphone.name}</MenuItem>
+                ))}
+                {chosenMic && !connectedMic && (
+                  <MenuItem value={chosenMic.id}>{chosenMic.name}{microphones && " (not connected, using default)"}</MenuItem>
+                )}
+              </Select>
+            </FormControl>
+          </div>
+          <div className="recording-row">
             <FormControlLabel
               control={<Checkbox checked={recording.clipAppTracks} onChange={(event) => updateOption("clipAppTracks", event.target.checked)} />}
-              label="Give each app that makes sound its own audio track"
+              label="Separate audio tracks"
             />
           </div>
         </section>
