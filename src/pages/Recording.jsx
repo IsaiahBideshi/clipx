@@ -45,6 +45,7 @@ import {
 } from "../../electron/utils/recordingPlan.js";
 
 const MAP_SCREEN_HEIGHT = 170;
+const MICROPHONE_REFRESH_MS = 2000;
 const STATUS_TONES = { ready: "on", error: "error", installing: "busy", starting: "busy" };
 const RECORD_BUTTON_LABELS = {
   starting: "Starting Recording...",
@@ -396,8 +397,8 @@ export default function Recording() {
 
   useEffect(() => {
     loadMicrophones();
-    navigator.mediaDevices?.addEventListener("devicechange", loadMicrophones);
-    return () => navigator.mediaDevices?.removeEventListener("devicechange", loadMicrophones);
+    const timer = setInterval(loadMicrophones, MICROPHONE_REFRESH_MS);
+    return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
