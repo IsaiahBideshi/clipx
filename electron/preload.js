@@ -70,6 +70,27 @@ contextBridge.exposeInMainWorld("clipx", {
     ipcRenderer.on("upload-clip:progress", listener);
     return () => ipcRenderer.removeListener("upload-clip:progress", listener);
   },
+  pickDownloadPath: (options) => ipcRenderer.invoke("pick-download-path", options),
+  downloadClip: (options) => ipcRenderer.invoke("download-clip", options),
+  pauseDownload: (id) => ipcRenderer.invoke("pause-download", id),
+  resumeDownload: (id) => ipcRenderer.invoke("resume-download", id),
+  cancelDownload: (id) => ipcRenderer.invoke("cancel-download", id),
+  onDownloadProgress: (callback) => {
+    if (typeof callback !== "function") {
+      return () => {};
+    }
+
+    const listener = (_event, payload) => {
+      try {
+        callback(payload);
+      } catch (error) {
+        console.error("ClipX: Download progress callback failed:", error);
+      }
+    };
+
+    ipcRenderer.on("download-clip:progress", listener);
+    return () => ipcRenderer.removeListener("download-clip:progress", listener);
+  },
   deleteClipBlob: (options) => ipcRenderer.invoke("delete-clip-blob", options),
   renameClip: (clipPath, newName) => ipcRenderer.invoke("rename-clip", clipPath, newName),
   deleteClip: (clipPath) => ipcRenderer.invoke("delete-clip", clipPath),

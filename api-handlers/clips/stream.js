@@ -1,4 +1,4 @@
-import { getStreamUrl, getClipStreamUrls, BlobNotFoundError, SUPPORTED_CONTAINERS, CONTAINER_NAME, THUMBS_CONTAINER_NAME } from './azure.js'
+import { getStreamUrl, getClipStreamUrls, getDownloadFileName, getDownloadUrl, BlobNotFoundError, SUPPORTED_CONTAINERS, CONTAINER_NAME, THUMBS_CONTAINER_NAME } from './azure.js'
 import { getAuthenticatedUser, supabase } from '../auth.js'
 import { areFriends } from '../friendships.js'
 
@@ -47,6 +47,14 @@ export default async function handler(req, res) {
       return res.status(403).json({ data: null, error: 'You do not have permission to view this clip' })
     }
 
+    if (req.query.download === 'true') {
+      if (requestedContainer !== CONTAINER_NAME || (clip.visibility !== 'public' && clip.owner_id !== user.id)) {
+        return res.status(403).json({ data: null, error: 'You can only download public clips and your own' })
+      }
+      const fileName = getDownloadFileName(clip.title, blobName)
+      return res.status(200).json({ data: { url: await getDownloadUrl(blobName, fileName), fileName }, error: null })
+    }
+
     if (requestedContainer === CONTAINER_NAME) {
       return res.status(200).json({ data: await getClipStreamUrls(blobName), error: null })
     }
@@ -65,7 +73,7 @@ export default async function handler(req, res) {
 async function findClipByBlob(blobName) {
   const { data, error } = await supabase
     .from('clips')
-    .select('owner_id, visibility')
+    .select('owner_id, visibility, title')
     .eq('blob_name', blobName)
     .limit(1)
 
@@ -78,7 +86,7 @@ async function findClipByBlob(blobName) {
 
   const { data: thumbData, error: thumbError } = await supabase
     .from('clips')
-    .select('owner_id, visibility')
+    .select('owner_id, visibility, title')
     .eq('thumbnail_blob_name', blobName)
     .limit(1)
 

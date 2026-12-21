@@ -67,10 +67,18 @@ export default function App() {
     });
   }, []);
 
+  useEffect(() => {
+    return window.clipx?.onDownloadProgress?.(({ id, percent }) => {
+      setLocalNotifications((prev) =>
+        prev.map((item) => (item.kind === "download" && item.id === id && item.status === "downloading" ? { ...item, progress: percent } : item))
+      );
+    });
+  }, []);
+
   function addLocalNotification(kind, event, status) {
     setLocalNotifications((prev) => [
       ...prev,
-      { id: event.id, kind, name: event.name || "Untitled Clip", path: event.path, status, cancel: event.cancel, error: event.error, createdAt: new Date().toISOString() },
+      { id: event.id, kind, name: event.name || "Untitled Clip", path: event.path, status, pause: event.pause, resume: event.resume, cancel: event.cancel, error: event.error, createdAt: new Date().toISOString() },
     ]);
   }
 
@@ -120,6 +128,29 @@ export default function App() {
 
     if (event.type === "failed") {
       upsertLocalNotification("upload", event.id, { status: "failed", error: event.error });
+    }
+  }
+
+  function handleDownloadQueueEvent(event) {
+    if (!event?.id) return;
+
+    if (event.type === "started") {
+      addLocalNotification("download", event, "downloading");
+      return;
+    }
+
+    if (event.type === "startFailed") {
+      addLocalNotification("download", event, "failed");
+      return;
+    }
+
+    if (event.type === "success") {
+      upsertLocalNotification("download", event.id, { status: "downloaded" });
+      return;
+    }
+
+    if (event.type === "failed") {
+      upsertLocalNotification("download", event.id, { status: "failed", error: event.error });
     }
   }
 
@@ -219,7 +250,7 @@ export default function App() {
         }/>
         <Route path="/library" element={
           <ErrorBoundary FallbackComponent={ErrorFallback}>
-            <Library/>
+            <Library onDownloadQueueEvent={handleDownloadQueueEvent}/>
           </ErrorBoundary>
         }/>
         <Route path="/profile" element={

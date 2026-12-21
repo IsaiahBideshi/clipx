@@ -12,6 +12,15 @@
 
 ## Table `clips`
 
+`blob_name` and `thumbnail_blob_name` must be empty or inside the owner's folder (`<owner_id>/…`). The API reads and deletes files based on the row that names them, so without this a user could create a row that points at someone else's private clip.
+
+```sql
+alter table public.clips add constraint clips_blobs_in_owner_folder check (
+  (coalesce(blob_name, '') = '' or starts_with(blob_name, owner_id::text || '/'))
+  and (coalesce(thumbnail_blob_name, '') = '' or starts_with(thumbnail_blob_name, owner_id::text || '/'))
+);
+```
+
 ### Columns
 
 | Name | Type | Constraints |
