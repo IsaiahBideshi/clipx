@@ -12,8 +12,9 @@ export function isSkippableMediaDirectory(dirPath) {
   return name === "thumbs" || name === "saved clips thumbs";
 }
 
-export async function renameWithRetry(from, to) {
+export async function renameWithRetry(from, to, beforeAttempt = async () => {}) {
   for (let attempt = 1; ; attempt++) {
+    await beforeAttempt();
     try {
       return await fs.promises.rename(from, to);
     } catch (error) {

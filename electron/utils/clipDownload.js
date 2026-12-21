@@ -42,9 +42,10 @@ export async function downloadFile(url, filePath, { onProgress = () => {}, signa
   const partPath = `${filePath}.${randomUUID()}.part`;
   try {
     await pipeline(Readable.fromWeb(response.body), progress, fs.createWriteStream(partPath));
-    await gate?.wait();
-    signal?.throwIfAborted();
-    await renameWithRetry(partPath, filePath);
+    await renameWithRetry(partPath, filePath, async () => {
+      await gate?.wait();
+      signal?.throwIfAborted();
+    });
   } catch (error) {
     await fs.promises.rm(partPath, { force: true });
     throw error;
