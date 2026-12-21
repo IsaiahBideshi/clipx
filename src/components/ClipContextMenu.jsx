@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { Divider, Menu, MenuItem } from "@mui/material";
 import CheckIcon from "@mui/icons-material/Check";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -21,7 +22,7 @@ export default function ClipContextMenu({ position, onClose, onOpen, onOpenInExp
 
   function closeThen(action) {
     return () => {
-      onClose();
+      flushSync(onClose);
       action();
     };
   }
@@ -37,7 +38,6 @@ export default function ClipContextMenu({ position, onClose, onOpen, onOpenInExp
       anchorReference="anchorPosition"
       anchorPosition={{ top: position.y, left: position.x }}
       transformOrigin={{ vertical: position.above ? "bottom" : "top", horizontal: "left" }}
-      disableRestoreFocus
       data-disable-global-hotkeys
     >
       {onOpen && (
