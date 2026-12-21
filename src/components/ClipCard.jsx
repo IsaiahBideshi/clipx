@@ -2,9 +2,6 @@ import fallBackThumb from "../assets/thumbnail.svg";
 import { useState, useEffect } from "react";
 
 import MoreVertIcon from '@mui/icons-material/MoreVert';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
-import Tooltip from '@mui/material/Tooltip';
 import CircularProgress from "@mui/material/CircularProgress";
 import DesktopWindowsIcon from "@mui/icons-material/DesktopWindows";
 import BookmarkIcon from "@mui/icons-material/Bookmark";
@@ -13,7 +10,7 @@ import { getScreenCount } from "../../electron/utils/clipManifest.js";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-function ClipCard({ clip, baseFolder, onClick, onContextMenuAction, onDelete, onRename }) {
+function ClipCard({ clip, baseFolder, onClick, onContextMenuAction }) {
   const [thumbSrc, setThumbSrc] = useState(() => getThumbUrl(clip.thumbnailPath) || fallBackThumb);
   const [hasThumb, setHasThumb] = useState(Boolean(clip.thumbnailPath));
   const [screenCount, setScreenCount] = useState(1);
@@ -119,36 +116,6 @@ function ClipCard({ clip, baseFolder, onClick, onContextMenuAction, onDelete, on
             </span>
           )}
         </div>
-        {clip.collection === "saved" && (
-          <div className="clip-card-actions">
-            <Tooltip title="Rename clip">
-              <button
-                type="button"
-                className="clip-card-action"
-                aria-label="Rename clip"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRename(clip);
-                }}
-              >
-                <EditIcon />
-              </button>
-            </Tooltip>
-            <Tooltip title="Delete clip">
-              <button
-                type="button"
-                className="clip-card-action danger"
-                aria-label="Delete clip"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete(clip);
-                }}
-              >
-                <DeleteIcon />
-              </button>
-            </Tooltip>
-          </div>
-        )}
         {screenCount > 1 && (
           <span className="clip-screens-badge" title={`${screenCount} screens`}>
             <DesktopWindowsIcon sx={{ fontSize: 14 }} />
@@ -170,12 +137,19 @@ function ClipCard({ clip, baseFolder, onClick, onContextMenuAction, onDelete, on
             <span title={fullDate}>{isRecent ? formatDate(clip.createdAt) : fullDate}</span>
           </div>
         </div>
-        <div style={{ position: "relative", flexShrink: 0 }}>
-          <MoreVertIcon className="clip-options-icon" style={{ flexShrink: 0 }} onClick={(e) => {
+        <button
+          type="button"
+          className="clip-options-icon"
+          aria-label="Clip options"
+          aria-haspopup="menu"
+          onClick={(e) => {
             e.stopPropagation();
-            onContextMenuAction(clip, { x: e.clientX, y: e.clientY });
-          }} />
-        </div>
+            const rect = e.currentTarget.getBoundingClientRect();
+            onContextMenuAction(clip, { x: rect.left, y: rect.bottom });
+          }}
+        >
+          <MoreVertIcon />
+        </button>
       </div>
     </div>
   );

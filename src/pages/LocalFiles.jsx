@@ -107,12 +107,10 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
   const [deleteGroupSize, setDeleteGroupSize] = useState(1);
   const [clipToRename, setClipToRename] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
-  const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
   const [renameModalOpen, setRenameModalOpen] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const [renameError, setRenameError] = useState("");
   const renameModalRef = useRef(null);
-  const contextMenuRef = useRef(null);
   const deleteModalRef = useRef(null);
   const overlayRef = useRef(null);
   const clipsRef = useRef([]);
@@ -682,9 +680,6 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
       if (deleteModalRef.current && !deleteModalRef.current.contains(event.target)) {
         setDeleteClipModalOpen(false);
       }
-      if (contextMenuRef.current && !contextMenuRef.current.contains(event.target)) {
-        setContextMenu(null);
-      }
     }
 
     document.addEventListener("mousedown", handleClickOutside);
@@ -916,12 +911,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
           onLoadMore={loadNextPage}
           scrollElement={scrollElement}
           groupBySession={options?.groupClipsBySession !== false && DATE_SORTS.includes(sort)}
-          onContextMenuAction={(clip, rect) => {
-            clip ? setContextMenu(clip) : setContextMenu(null);
-            setMousePosition({ x: rect.x, y: rect.y });
-          }}
-          onDelete={(clip) => openDeleteModal(clip)}
-          onRename={openRenameModal}
+          onContextMenuAction={(clip, position) => setContextMenu({ clip, position })}
         />
       )}
 
@@ -1006,32 +996,18 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
 
       {contextMenu && (
         <ClipContextMenu
-          ref={contextMenuRef}
-          clip={contextMenu}
-          position={mousePosition}
-          disabled={uploadingPaths.includes(contextMenu.path) || savingPaths.includes(contextMenu.path)}
-          onOpen={() => {
-            setClip(contextMenu);
-            setContextMenu(null);
-          }}
-          onDelete={() => {
-            openDeleteModal(contextMenu);
-            setContextMenu(null);
-          }}
-          onRename={() => {
-            openRenameModal(contextMenu);
-            setContextMenu(null);
-          }}
+          position={contextMenu.position}
+          onClose={() => setContextMenu(null)}
+          disabled={uploadingPaths.includes(contextMenu.clip.path) || savingPaths.includes(contextMenu.clip.path)}
+          onOpen={() => setClip(contextMenu.clip)}
           onOpenInExplorer={async () => {
-            setContextMenu(null);
-            let response = null;
-            if (window.clipx?.openInExplorer) {
-              response = await window.clipx.openInExplorer(contextMenu.path);
-            }
+            const response = await window.clipx?.openInExplorer?.(contextMenu.clip.path);
             if (!response) {
               setError("Failed to open in Explorer. Please check if the file exists and try again.");
             }
           }}
+          onRename={() => openRenameModal(contextMenu.clip)}
+          onDelete={() => openDeleteModal(contextMenu.clip)}
         />
       )}
 

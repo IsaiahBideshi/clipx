@@ -14,10 +14,7 @@ function ClipGrid({
   clips,
   baseFolder,
   onSelect,
-  onDelete,
-  onRename,
   onContextMenuAction,
-  contextMenuRef,
   loading = false,
   loadingMore = false,
   hasMore = false,
@@ -179,8 +176,6 @@ function ClipGrid({
                         clip={clip}
                         baseFolder={baseFolder}
                         onClick={() => onSelect(clip)}
-                        onDelete={onDelete}
-                        onRename={onRename}
                         onContextMenuAction={onContextMenuAction}
                       />
                     );

@@ -10,10 +10,7 @@ import { useBackdropClose, useEscapeKey } from "../lib/modalClose.js";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import CloseIcon from '@mui/icons-material/Close';
-import EditIcon from '@mui/icons-material/Edit';
-import DeleteIcon from '@mui/icons-material/Delete';
-import DownloadIcon from '@mui/icons-material/Download';
-import Tooltip from '@mui/material/Tooltip';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import TextField from '@mui/material/TextField';
 import AutoComplete from '@mui/material/Autocomplete';
@@ -27,7 +24,6 @@ import "./library.css";
 import fallBackThumb from "../assets/thumbnail.svg";
 import VideoPlayer from "../components/VideoPlayer";
 import { FilterPanel, PageHero } from "../components/PageFilters.jsx";
-import CopyLinkButton from "../components/CopyLinkButton.jsx";
 import TagsAutoComplete from "../components/TagsAutoComplete.jsx";
 import ClipDetailsFields from "../components/ClipDetailsFields.jsx";
 import ClipContextMenu from "../components/ClipContextMenu.jsx";
@@ -224,7 +220,6 @@ export default function Library({ onDownloadQueueEvent }) {
   const [editingClip, setEditingClip] = useState(null);
   const [clipToDelete, setClipToDelete] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
-  const contextMenuRef = useRef(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftGame, setDraftGame] = useState(null);
   const [draftGameInput, setDraftGameInput] = useState("");
@@ -344,7 +339,6 @@ export default function Library({ onDownloadQueueEvent }) {
       if (editingClip || clipToDelete) return;
 
       if (e.code === "Escape") {
-        setContextMenu(null);
         setSelectedClip(null);
         return;
       }
@@ -365,19 +359,6 @@ export default function Library({ onDownloadQueueEvent }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [filteredClips, selectedClip, editingClip, clipToDelete]);
-
-  useEffect(() => {
-    if (!contextMenu) return;
-
-    function handleClickOutside(event) {
-      if (contextMenuRef.current && !contextMenuRef.current.contains(event.target)) {
-        setContextMenu(null);
-      }
-    }
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [contextMenu]);
 
   useEffect(() => {
     if (!loadingSession && !session) {
@@ -621,10 +602,7 @@ export default function Library({ onDownloadQueueEvent }) {
                 clip={clip}
                 userMap={userMap}
                 onSelect={setSelectedClip}
-                onContextMenu={canManageClip(clip) ? (position) => setContextMenu({ clip, position }) : undefined}
-                onEdit={canManageClip(clip) ? () => setEditingClip(clip) : undefined}
-                onDelete={canManageClip(clip) ? () => setClipToDelete(clip) : undefined}
-                onDownload={getDownloadHandler(clip)}
+                onContextMenu={(clip, position) => setContextMenu({ clip, position })}
               />
             ))}
           {Array.from({ length: fillerCount }).map((_, i) => (
@@ -651,29 +629,19 @@ export default function Library({ onDownloadQueueEvent }) {
           onClose={() => setSelectedClip(null)}
           onPrevClip={() => moveSelectedClip(-1)}
           onNextClip={() => moveSelectedClip(1)}
-          onEdit={canManageClip(selectedClip) ? () => setEditingClip(selectedClip) : undefined}
-          onDelete={canManageClip(selectedClip) ? () => setClipToDelete(selectedClip) : undefined}
-          onDownload={getDownloadHandler(selectedClip)}
+          onOpenMenu={getDownloadHandler(selectedClip) ? (position) => setContextMenu({ clip: selectedClip, position }) : undefined}
         />
       )}
 
       {contextMenu && (
         <ClipContextMenu
-          ref={contextMenuRef}
-          clip={contextMenu.clip}
           position={contextMenu.position}
-          onOpen={() => {
-            setSelectedClip(contextMenu.clip);
-            setContextMenu(null);
-          }}
-          onEdit={() => {
-            setEditingClip(contextMenu.clip);
-            setContextMenu(null);
-          }}
-          onDelete={() => {
-            setClipToDelete(contextMenu.clip);
-            setContextMenu(null);
-          }}
+          onClose={() => setContextMenu(null)}
+          onOpen={selectedClip ? undefined : () => setSelectedClip(contextMenu.clip)}
+          shareUrl={contextMenu.clip.blob_name && contextMenu.clip.visibility === "public" ? getClipShareUrl(contextMenu.clip.id) : undefined}
+          onDownload={getDownloadHandler(contextMenu.clip)}
+          onEdit={canManageClip(contextMenu.clip) ? () => setEditingClip(contextMenu.clip) : undefined}
+          onDelete={canManageClip(contextMenu.clip) ? () => setClipToDelete(contextMenu.clip) : undefined}
         />
       )}
 
@@ -749,7 +717,7 @@ function AzureClipThumb({clip}) {
 }
 
 
-export function ClipCard({clip, userMap, onSelect, onContextMenu, onEdit, onDelete, onDownload}) {
+export function ClipCard({clip, userMap, onSelect, onContextMenu}) {
   const clipDate = new Date(clip.created_at).toLocaleString( undefined, { dateStyle: 'long', timeStyle: 'short' });
   const isAzure = Boolean(clip.blob_name);
   const game = clip.game_id != null ? GAME_BY_ID.get(clip.game_id) : null;
@@ -763,9 +731,8 @@ export function ClipCard({clip, userMap, onSelect, onContextMenu, onEdit, onDele
       className="clip-card"
       onClick={() => onSelect(clip)}
       onContextMenu={(e) => {
-        if (!onContextMenu) return;
         e.preventDefault();
-        onContextMenu({ x: e.clientX, y: e.clientY });
+        onContextMenu(clip, { x: e.clientX, y: e.clientY });
       }}
     >
       <div className="clip-thumb-wrap">
@@ -780,56 +747,19 @@ export function ClipCard({clip, userMap, onSelect, onContextMenu, onEdit, onDele
             <span>Private</span>
           </div>
         )}
-        <div className="clip-card-actions">
-          {onEdit && (
-            <Tooltip title="Edit details">
-              <button
-                type="button"
-                className="clip-card-action"
-                aria-label="Edit details"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onEdit();
-                }}
-              >
-                <EditIcon />
-              </button>
-            </Tooltip>
-          )}
-          {onDelete && (
-            <Tooltip title="Delete clip">
-              <button
-                type="button"
-                className="clip-card-action danger"
-                aria-label="Delete clip"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete();
-                }}
-              >
-                <DeleteIcon />
-              </button>
-            </Tooltip>
-          )}
-          {onDownload && (
-            <Tooltip title="Download">
-              <button
-                type="button"
-                className="clip-card-action"
-                aria-label="Download"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDownload();
-                }}
-              >
-                <DownloadIcon />
-              </button>
-            </Tooltip>
-          )}
-          {isAzure && clip.visibility === "public" && (
-            <CopyLinkButton url={getClipShareUrl(clip.id)} className="clip-card-action" />
-          )}
-        </div>
+        <button
+          type="button"
+          className="clip-card-action"
+          aria-label="Clip options"
+          aria-haspopup="menu"
+          onClick={(e) => {
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            onContextMenu(clip, { x: rect.left, y: rect.bottom });
+          }}
+        >
+          <MoreVertIcon />
+        </button>
       </div>
       <div className="clip-name" title={clip.title}>{clip.title}</div>
       <div className="clip-meta">
@@ -1071,7 +1001,7 @@ function getInitials(name) {
 
 // Legacy Component.
 
-export function VideoPreview({clip, onClose, onPrevClip, onNextClip, onEdit, onDelete, onDownload}){
+export function VideoPreview({clip, onClose, onPrevClip, onNextClip, onOpenMenu}){
   const isAzure = Boolean(clip.blob_name);
   const [streamUrl, setStreamUrl] = useState(null);
   const [originalUrl, setOriginalUrl] = useState(null);
@@ -1164,32 +1094,20 @@ export function VideoPreview({clip, onClose, onPrevClip, onNextClip, onEdit, onD
           <div className="video-metadata">
             <div className="video-title-row">
               <h2 className="video-title">{clip?.title || "No Video Selected"}</h2>
-              <div className="video-title-actions">
-                {onEdit && (
-                  <Tooltip title="Edit details">
-                    <button type="button" className="video-action-button" aria-label="Edit details" onClick={onEdit}>
-                      <EditIcon />
-                    </button>
-                  </Tooltip>
-                )}
-                {onDelete && (
-                  <Tooltip title="Delete clip">
-                    <button type="button" className="video-action-button danger" aria-label="Delete clip" onClick={onDelete}>
-                      <DeleteIcon />
-                    </button>
-                  </Tooltip>
-                )}
-                {onDownload && (
-                  <Tooltip title="Download">
-                    <button type="button" className="video-action-button" aria-label="Download" onClick={onDownload}>
-                      <DownloadIcon />
-                    </button>
-                  </Tooltip>
-                )}
-                {clip.visibility === "public" && (
-                  <CopyLinkButton url={getClipShareUrl(clip.id)} className="video-copy-link" />
-                )}
-              </div>
+              {onOpenMenu && (
+                <button
+                  type="button"
+                  className="video-action-button"
+                  aria-label="Clip options"
+                  aria-haspopup="menu"
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    onOpenMenu({ x: rect.left, y: rect.top - 12, above: true });
+                  }}
+                >
+                  <MoreVertIcon />
+                </button>
+              )}
             </div>
             {gamesSrc && (<div className="video-game-row">
               <img className="video-game-image" src={gamesSrc.image} alt="game"/>
