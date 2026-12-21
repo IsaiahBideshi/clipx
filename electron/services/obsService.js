@@ -13,6 +13,7 @@ import { getCurrentGame, getGameForClip, setGameForCurrentExe, startGameDetectio
 import { findProcessPath, getForegroundWindow, listProcesses } from "../utils/foregroundWindow.js";
 import { listAudioSessionPids, listMicrophones } from "../utils/audioSessions.js";
 import { OBS_PLUGIN_NAME, PROCESS_AUDIO_INPUT_KIND, installObsPlugin } from "../utils/obsPlugin.js";
+import { watchCrashReports } from "../utils/crashReports.js";
 import { isHotkeyDown, parseAccelerator } from "../utils/accelerator.js";
 import { isKeyDown } from "../utils/keyState.js";
 import {
@@ -194,6 +195,14 @@ function getRecorderRoot(key) {
   return path.join(getObsDir(), RECORDERS_DIR_NAME, key);
 }
 
+function getRecorderConfigDir(key) {
+  return path.join(getRecorderRoot(key), "config", "obs-studio");
+}
+
+function getCrashReportsDir(key) {
+  return path.join(getRecorderConfigDir(key), "crashes");
+}
+
 async function ensureObsInstalled(signal) {
   if (fs.existsSync(getObsExePath())) {
     return;
@@ -292,7 +301,7 @@ async function getEncoder() {
 }
 
 async function writeRecorderConfig(recorder, options, connection, encoder) {
-  const configDir = path.join(getRecorderRoot(recorder.key), "config", "obs-studio");
+  const configDir = getRecorderConfigDir(recorder.key);
   const files = buildObsConfigFiles({
     ...connection,
     clipsDir: recorder.stagingDir,
@@ -306,6 +315,7 @@ async function writeRecorderConfig(recorder, options, connection, encoder) {
   });
 
   await fs.promises.mkdir(recorder.stagingDir, { recursive: true });
+  await fs.promises.mkdir(getCrashReportsDir(recorder.key), { recursive: true });
   await fs.promises.rm(path.join(configDir, ".sentinel"), { recursive: true, force: true });
   for (const [relativePath, contents] of Object.entries(files)) {
     const filePath = path.join(configDir, relativePath);
@@ -649,6 +659,7 @@ async function launchRecorder(recorder, options, encoder, signal) {
   };
   child.on("exit", (code, signal) => onChildStopped({ code, signal }));
   child.on("error", onChildStopped);
+  recorder.crashWatcher = watchCrashReports(getCrashReportsDir(recorder.key), (crashReport) => onChildStopped({ crashReport }));
 
   await connectRecorder(recorder, connection);
   await setupRecorder(recorder, options);
@@ -685,6 +696,7 @@ async function launchRecorders(options, signal) {
       plan: recorderPlan,
       stagingDir: path.join(stagingRoot, recorderPlan.key),
       process: null,
+      crashWatcher: null,
       socket: null,
       pending: new Map(),
       screenId: recorderPlan.screenId,
@@ -753,6 +765,7 @@ function stopObs() {
   for (const recorder of recorders.values()) {
     const child = recorder.process;
     recorder.process = null;
+    recorder.crashWatcher?.close();
     recorder.saveWaiter?.reject(new Error("Recording stopped."));
     recorder.recordWaiter?.reject(new Error("OBS stopped."));
     closeRecorderSocket(recorder);
