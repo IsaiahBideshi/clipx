@@ -11,6 +11,8 @@ import SearchIcon from "@mui/icons-material/Search";
 import { Autocomplete, Button, Checkbox, Divider, FormControlLabel, InputAdornment, MenuItem, Select, TextField } from "@mui/material";
 import { isTextEntryActive } from "../lib/hotkeys.js";
 import { useAuthSession } from "../lib/authSession.js";
+import { findDeletedClipIds } from "../lib/clipsApi.js";
+import { supabase } from "../lib/supabase.js";
 import { fetchLocalOptions } from "../lib/localOptions.js";
 import { useClippingState } from "../lib/clippingState.js";
 import { compareClips, matchesClipFilter } from "../../electron/utils/clipFilters.js";
@@ -160,6 +162,16 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
     const timer = setTimeout(() => setName(nameInput.trim()), 300);
     return () => clearTimeout(timer);
   }, [nameInput]);
+
+  useEffect(() => {
+    if (!session) {
+      return;
+    }
+    window.clipx.getClipUploadIds()
+      .then((ids) => findDeletedClipIds(supabase, session, ids))
+      .then((ids) => Promise.all(ids.map((id) => window.clipx.removeClipUpload(id))))
+      .catch((error) => console.error("Failed to sync uploaded clips:", error));
+  }, [session]);
 
   function clearFilters() {
     setNameInput("");

@@ -1,7 +1,7 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
 
 import { generateThumbnail, scanFolder, openInExplorer } from "../services/fileService.js";
-import { addClipUpload, clipIndexEvents, getClipGroup, getLocalClipSummary, getOriginalClip, getSavedClip, listLocalClips, markIndexedClipSeen, refreshLocalClipIndex, removeClipUpload } from "../services/clipIndexService.js";
+import { addClipUpload, clipIndexEvents, getClipGroup, getClipUploadIds, getLocalClipSummary, getOriginalClip, getSavedClip, listLocalClips, markIndexedClipSeen, refreshLocalClipIndex, removeClipUpload } from "../services/clipIndexService.js";
 
 let clipIndexForwarderRegistered = false;
 
@@ -94,6 +94,8 @@ export function registerFileIpcHandlers() {
       addClipUpload(clipPath, clipId);
     }
   });
+
+  ipcMain.handle("local-clips:upload-ids", async () => getClipUploadIds());
 
   ipcMain.handle("local-clips:remove-upload", async (_event, clipId) => {
     if (typeof clipId === "string") {
