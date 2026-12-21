@@ -138,7 +138,8 @@ export async function getStreamUrl(blobNameOrUrl, permissions = 'r', containerNa
 export function getDownloadFileName(title, blobName) {
   const extension = String(blobName).match(/\.[^./]+$/)?.[0] || '.mp4'
   const name = [...String(title || '').replace(/[\x00-\x1f<>:"/\\|?*]/g, '')].slice(0, 100).join('').trim()
-  return `${name || 'ClipX clip'}${extension}`
+  const safeName = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name) ? `_${name}` : name
+  return `${safeName || 'ClipX clip'}${extension}`
 }
 
 export function getDownloadDisposition(fileName) {

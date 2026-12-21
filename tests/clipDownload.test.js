@@ -9,6 +9,10 @@ import { createPauseGate, downloadFile } from "../electron/utils/clipDownload.js
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clipx-download-"));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+function filesNamed(fileName) {
+  return fs.readdirSync(dir).filter((name) => name.startsWith(fileName));
+}
+
 async function withServer(handler, run) {
   const server = http.createServer(handler);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -37,7 +41,7 @@ test("fails without creating a file when the server refuses", async () => {
     res.statusCode = 403;
     res.end();
   }, (url) => assert.rejects(downloadFile(url, filePath), /Download failed \(403\)/));
-  assert.equal(fs.existsSync(filePath), false);
+  assert.deepEqual(filesNamed("refused.mp4"), []);
 });
 
 test("deletes the partial file when cancelled", async () => {
@@ -48,7 +52,7 @@ test("deletes the partial file when cancelled", async () => {
     res.write(Buffer.alloc(64 * 1024));
   }, (url) => assert.rejects(downloadFile(url, filePath, { signal: controller.signal, onProgress: () => controller.abort() })));
   assert.equal(controller.signal.aborted, true);
-  assert.equal(fs.existsSync(filePath), false);
+  assert.deepEqual(filesNamed("cancelled.mp4"), []);
 });
 
 test("holds a paused download until it's resumed", async () => {
@@ -83,5 +87,5 @@ test("cancelling a paused download deletes the partial file", async () => {
     gate.resume();
     await assert.rejects(download);
   });
-  assert.equal(fs.existsSync(filePath), false);
+  assert.deepEqual(filesNamed("paused-cancelled.mp4"), []);
 });

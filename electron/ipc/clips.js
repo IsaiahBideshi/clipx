@@ -7,6 +7,7 @@ import { createPauseGate, downloadFile } from "../utils/clipDownload.js";
 
 const uploadControllers = new Map();
 const downloads = new Map();
+const approvedDownloads = new Map();
 
 export function registerClipIpcHandlers() {
   ipcMain.handle("save-clip", async (_event, options) => {
@@ -42,16 +43,26 @@ export function registerClipIpcHandlers() {
     uploadControllers.get(id)?.abort();
   });
 
-  ipcMain.handle("pick-download-path", async (event, fileName) => {
+  ipcMain.handle("pick-download-path", async (event, { id, fileName }) => {
     const name = path.basename(String(fileName));
     const result = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
       defaultPath: path.join(app.getPath("downloads"), name),
       filters: [{ name: "Videos", extensions: [path.extname(name).slice(1) || "mp4"] }],
     });
-    return result.canceled ? null : result.filePath;
+    if (result.canceled) {
+      return null;
+    }
+    approvedDownloads.set(id, { sender: event.sender, filePath: result.filePath });
+    return result.filePath;
   });
 
-  ipcMain.handle("download-clip", async (event, { id, url, filePath }) => {
+  ipcMain.handle("download-clip", async (event, { id, url }) => {
+    const approved = approvedDownloads.get(id);
+    approvedDownloads.delete(id);
+    if (approved?.sender !== event.sender) {
+      return { ok: false };
+    }
+    const { filePath } = approved;
     const controller = new AbortController();
     const gate = createPauseGate();
     downloads.set(id, { controller, gate });

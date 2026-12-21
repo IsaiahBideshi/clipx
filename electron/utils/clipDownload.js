@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { renameWithRetry } from "./videoFiles.js";
 
 export function createPauseGate() {
   let paused = null;
@@ -37,12 +39,14 @@ export async function downloadFile(url, filePath, { onProgress = () => {}, signa
     },
   });
 
+  const partPath = `${filePath}.${randomUUID()}.part`;
   try {
-    await pipeline(Readable.fromWeb(response.body), progress, fs.createWriteStream(filePath));
+    await pipeline(Readable.fromWeb(response.body), progress, fs.createWriteStream(partPath));
     await gate?.wait();
     signal?.throwIfAborted();
+    await renameWithRetry(partPath, filePath);
   } catch (error) {
-    await fs.promises.rm(filePath, { force: true });
+    await fs.promises.rm(partPath, { force: true });
     throw error;
   }
 }

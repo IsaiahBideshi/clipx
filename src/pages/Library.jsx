@@ -198,7 +198,7 @@ async function downloadClip(session, clip, onDownloadQueueEvent) {
     return;
   }
 
-  const filePath = await window.clipx.pickDownloadPath(data.fileName);
+  const filePath = await window.clipx.pickDownloadPath({ id, fileName: data.fileName });
   if (!filePath) return;
 
   onDownloadQueueEvent?.({
@@ -210,7 +210,7 @@ async function downloadClip(session, clip, onDownloadQueueEvent) {
     resume: () => window.clipx.resumeDownload(id),
     cancel: () => window.clipx.cancelDownload(id),
   });
-  const result = await window.clipx.downloadClip({ id, url: data.url, filePath });
+  const result = await window.clipx.downloadClip({ id, url: data.url });
   if (result?.ok) {
     onDownloadQueueEvent?.({ type: "success", id });
   } else if (!result?.cancelled) {

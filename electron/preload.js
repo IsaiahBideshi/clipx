@@ -70,7 +70,7 @@ contextBridge.exposeInMainWorld("clipx", {
     ipcRenderer.on("upload-clip:progress", listener);
     return () => ipcRenderer.removeListener("upload-clip:progress", listener);
   },
-  pickDownloadPath: (fileName) => ipcRenderer.invoke("pick-download-path", fileName),
+  pickDownloadPath: (options) => ipcRenderer.invoke("pick-download-path", options),
   downloadClip: (options) => ipcRenderer.invoke("download-clip", options),
   pauseDownload: (id) => ipcRenderer.invoke("pause-download", id),
   resumeDownload: (id) => ipcRenderer.invoke("resume-download", id),
