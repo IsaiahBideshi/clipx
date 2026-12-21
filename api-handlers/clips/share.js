@@ -1,8 +1,8 @@
 import { supabase } from '../auth.js'
-import { getStreamUrl, getClipStreamUrls, streamCopyExists, BlobNotFoundError, containerClient, CONTAINER_NAME, THUMBS_CONTAINER_NAME } from './azure.js'
+import { getStreamUrl, getClipStreamUrls, getDownloadFileName, getDownloadUrl, streamCopyExists, BlobNotFoundError, containerClient, CONTAINER_NAME, THUMBS_CONTAINER_NAME } from './azure.js'
 import { extractAvatarBlobName } from '../account/azure.js'
 
-const CLIP_PATH = /^\/clip\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/(video|original|thumbnail))?$/i
+const CLIP_PATH = /^\/clip\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/(video|original|thumbnail|download))?$/i
 const PLAYER_ASSETS = `
     <link rel="stylesheet" href="/clip-player/player.css" />
     <script type="module" src="/clip-player/player.js"></script>`
@@ -24,6 +24,9 @@ export default async function handler(req, res) {
       }
       if (asset.toLowerCase() === 'video') {
         return res.redirect(302, (await getClipStreamUrls(blobName)).url)
+      }
+      if (asset.toLowerCase() === 'download') {
+        return res.redirect(302, await getDownloadUrl(blobName, getDownloadFileName(clip.title, blobName)))
       }
       return res.redirect(302, await getStreamUrl(blobName, 'r', thumbnail ? THUMBS_CONTAINER_NAME : CONTAINER_NAME))
     } catch (err) {
@@ -124,7 +127,10 @@ function renderClip(clip, owner, username, hasStreamCopy) {
   return `
       <div id="clip-player" class="video-player-container" data-src="/clip/${clip.id}/video"${originalSrc}></div>
       <div class="video-metadata">
-        <h1 class="video-title">${escapeHtml(clip.title || 'Untitled clip')}</h1>
+        <div class="video-title-row">
+          <h1 class="video-title">${escapeHtml(clip.title || 'Untitled clip')}</h1>
+          <a class="clip-button clip-download" href="/clip/${clip.id}/download">Download</a>
+        </div>
         <div class="clip-owner">
           ${avatar}
           <span class="clip-owner-name">${escapeHtml(username)}</span>
