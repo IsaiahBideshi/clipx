@@ -367,6 +367,10 @@ export function addClipUpload(clipPath, clipId) {
   emitUploadChange(normalizedPath);
 }
 
+export function getClipUploadIds() {
+  return getDb().prepare("SELECT clip_id FROM clip_uploads").pluck().all();
+}
+
 export function removeClipUpload(clipId) {
   const row = getDb().prepare("DELETE FROM clip_uploads WHERE clip_id = ? RETURNING path").get(clipId);
   if (row) {

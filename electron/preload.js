@@ -136,6 +136,7 @@ contextBridge.exposeInMainWorld("clipx", {
   markLocalClipSeen: (clipPath) => ipcRenderer.invoke("local-clips:mark-seen", clipPath),
   addClipUpload: (clipPath, clipId) => ipcRenderer.invoke("local-clips:add-upload", clipPath, clipId),
   removeClipUpload: (clipId) => ipcRenderer.invoke("local-clips:remove-upload", clipId),
+  getClipUploadIds: () => ipcRenderer.invoke("local-clips:upload-ids"),
   extractClipTracks: (clipPath) => ipcRenderer.invoke("clip-tracks:extract", clipPath),
   getCachedClipTracks: (clipPath) => ipcRenderer.invoke("clip-tracks:cached", clipPath),
   onClippingState: (callback) => {

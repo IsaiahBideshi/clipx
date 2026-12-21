@@ -33,6 +33,24 @@ export async function deleteClip(session, id) {
   return response.json().catch(() => ({ data: null, error: "Invalid server response." }));
 }
 
+export async function findDeletedClipIds(client, session, ids) {
+  const deleted = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const { data, error } = await client
+      .from("clips")
+      .select("id")
+      .in("id", chunk)
+      .setHeader("Authorization", `Bearer ${session.access_token}`);
+    if (error) {
+      throw error;
+    }
+    const found = new Set(data.map((clip) => clip.id));
+    deleted.push(...chunk.filter((id) => !found.has(id)));
+  }
+  return deleted;
+}
+
 export function getClipShareUrl(clipId) {
   return `${getApiBase()}/clip/${clipId}`;
 }
