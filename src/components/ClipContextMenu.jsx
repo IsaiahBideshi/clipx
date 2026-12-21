@@ -1,45 +1,91 @@
-import DeleteIcon from '@mui/icons-material/Delete';
-import FolderIcon from '@mui/icons-material/Folder';
-import FileOpenIcon from '@mui/icons-material/FileOpen';
-import EditIcon from '@mui/icons-material/Edit';
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
+import { Divider, Menu, MenuItem } from "@mui/material";
+import CheckIcon from "@mui/icons-material/Check";
+import DeleteIcon from "@mui/icons-material/Delete";
+import DownloadIcon from "@mui/icons-material/Download";
+import EditIcon from "@mui/icons-material/Edit";
+import FileOpenIcon from "@mui/icons-material/FileOpen";
+import FolderIcon from "@mui/icons-material/Folder";
+import LinkIcon from "@mui/icons-material/Link";
+import { copyText } from "../lib/clipboard.js";
 
-export default function ClipContextMenu({ clip, position, ref, onOpen, onEdit, onDelete, onRename, onOpenInExplorer, disabled = false }) {
+export default function ClipContextMenu({ position, onClose, onOpen, onOpenInExplorer, shareUrl, onDownload, onEdit, onRename, onDelete, disabled = false }) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return undefined;
+
+    const timer = setTimeout(onClose, 1000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  function closeThen(action) {
+    return () => {
+      flushSync(onClose);
+      action();
+    };
+  }
+
   return (
-    <div className="clip-context-menu"
-      style={{
-        position: "fixed",
-        top: position.y,
-        left: position.x,
-        zIndex: 1000,
+    <Menu
+      open
+      onClose={onClose}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onClose();
       }}
-      ref={ref}
-      >
-      <div className="clip-context-menu-item" onClick={onOpen}>
-        <FileOpenIcon />
-        <span style={{ }}>Open</span>
-      </div>
-      {onEdit && (
-        <div className={`clip-context-menu-item${disabled ? " disabled" : ""}`} onClick={disabled ? undefined : onEdit}>
-          <EditIcon />
-          Edit
-        </div>
-      )}
-      {onRename && (
-        <div className={`clip-context-menu-item${disabled ? " disabled" : ""}`} onClick={disabled ? undefined : onRename}>
-          <EditIcon />
-          Rename
-        </div>
+      anchorReference="anchorPosition"
+      anchorPosition={{ top: position.y, left: position.x }}
+      transformOrigin={{ vertical: position.above ? "bottom" : "top", horizontal: "left" }}
+      data-disable-global-hotkeys
+    >
+      {onOpen && (
+        <MenuItem className="clip-context-menu-item" onClick={closeThen(onOpen)}>
+          <FileOpenIcon fontSize="small" />
+          Open
+        </MenuItem>
       )}
       {onOpenInExplorer && (
-        <div className="clip-context-menu-item" onClick={onOpenInExplorer}>
-          <FolderIcon />
+        <MenuItem className="clip-context-menu-item" onClick={closeThen(onOpenInExplorer)}>
+          <FolderIcon fontSize="small" />
           Open in Explorer
-        </div>
+        </MenuItem>
       )}
-      <div className={`clip-context-menu-item${disabled ? " disabled" : ""}`} style={{ color: "red",  }} onClick={disabled ? undefined : onDelete}>
-        <DeleteIcon />
-        Delete
-      </div>
-    </div>
+
+      {onOpen && (shareUrl || onDownload) && <Divider />}
+      {shareUrl && (
+        <MenuItem className="clip-context-menu-item" onClick={async () => setCopied(await copyText(shareUrl))}>
+          {copied ? <CheckIcon fontSize="small" /> : <LinkIcon fontSize="small" />}
+          {copied ? "Copied!" : "Copy link"}
+        </MenuItem>
+      )}
+      {onDownload && (
+        <MenuItem className="clip-context-menu-item" onClick={closeThen(onDownload)}>
+          <DownloadIcon fontSize="small" />
+          Download
+        </MenuItem>
+      )}
+
+      {(onEdit || onRename || onDelete) && <Divider />}
+      {onEdit && (
+        <MenuItem className="clip-context-menu-item" disabled={disabled} onClick={closeThen(onEdit)}>
+          <EditIcon fontSize="small" />
+          Edit details
+        </MenuItem>
+      )}
+      {onRename && (
+        <MenuItem className="clip-context-menu-item" disabled={disabled} onClick={closeThen(onRename)}>
+          <EditIcon fontSize="small" />
+          Rename
+        </MenuItem>
+      )}
+      {onDelete && (
+        <MenuItem className="delete-menu-item" disabled={disabled} onClick={closeThen(onDelete)}>
+          <DeleteIcon fontSize="small" />
+          Delete
+        </MenuItem>
+      )}
+    </Menu>
   );
 }

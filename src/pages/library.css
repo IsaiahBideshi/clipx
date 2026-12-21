@@ -106,7 +106,6 @@
   gap: 8px;
 }
 
-.video-copy-link,
 .video-action-button {
   display: inline-flex;
   align-items: center;
@@ -123,7 +122,6 @@
   transition: background 180ms ease, border-color 180ms ease, transform 180ms ease;
 }
 
-.video-copy-link:hover,
 .video-action-button:hover {
   border-color: rgba(144, 202, 249, 0.6);
   background: rgba(144, 202, 249, 0.16);
@@ -135,7 +133,6 @@
   background: rgba(255, 76, 76, 0.22);
 }
 
-.video-copy-link svg,
 .video-action-button svg {
   font-size: 18px;
 }
@@ -250,15 +247,10 @@
   font-size: 13px;
 }
 
-.library .clip-card-actions {
+.clip-card-action {
   position: absolute;
   top: 6px;
   right: 6px;
-  display: flex;
-  gap: 6px;
-}
-
-.clip-card-action {
   display: grid;
   place-items: center;
   width: 28px;
@@ -281,10 +273,6 @@
 
 .clip-card-action:hover {
   border-color: rgba(144, 202, 249, 0.6);
-}
-
-.clip-card-action.danger:hover {
-  border-color: rgba(255, 125, 125, 0.65);
 }
 
 .clip-card-action svg {
