@@ -57,7 +57,7 @@ The main process is ESM (`"type": "module"`), and so is `api/`.
 
 ### Local clip index
 
-- All of ClipX's own files (`options.json`, `auth-storage.json`, `taglist.json`, thumbnails, the clip index) live in userData: `%APPDATA%/ClipX` when installed, `%APPDATA%/clipx-dev` in dev, so a dev build shares no settings, login or clips with the installed app. Always build these paths from `app.getPath("userData")`, never `appData`.
+- All of ClipX's own files (`options.json`, `auth-storage.json`, `taglist.json`, thumbnails, the clip index) live in userData: `%APPDATA%/ClipX` when installed, `%APPDATA%/clipx-dev` in dev, so a dev build shares no settings, login or clips with the installed app. To tell them apart, a dev build uses Electron's own logo (read from `electron.exe` at startup) for its tray and windows, and "ClipX Dev" in the tray. Always build these paths from `app.getPath("userData")`, never `appData`.
 - Clip metadata lives in SQLite at `userData/clip-index.sqlite` (WAL mode, with chokidar watching the clip folders), plus a legacy `clipsData.json` in `%APPDATA%/` (in userData in dev).
 - Local Files pages through the index 60 clips at a time, so its filters and sorting run in SQL. The query parts are in `electron/utils/clipFilters.js`, next to the plain JS versions the page uses to place clips from live index events, so change both together (`tests/clipFilters.test.js` checks that they agree). `local-clips:summary` returns the match count and the games and tags to suggest.
 - `game_name` comes from the clip's `clip.json`. A saved clip has none, so it's the game picked when saving, without the release year the game search adds.
