@@ -365,7 +365,10 @@ if (!hasSingleInstanceLock) {
     registerIpcHandlers();
     initializeUpdates();
     if (isDev) {
-      appIcon = await app.getFileIcon(process.execPath, { size: "normal" });
+      const devIcon = await app.getFileIcon(process.execPath, { size: "normal" }).catch(() => null);
+      if (devIcon && !devIcon.isEmpty()) {
+        appIcon = devIcon;
+      }
     }
     ensureTray();
     const updateInstalled = await checkForUpdatesAndInstall({ onDownloadStart: createUpdateWindow });
