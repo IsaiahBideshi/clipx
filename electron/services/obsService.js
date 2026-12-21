@@ -278,7 +278,7 @@ async function prepareRecorderRoot(key) {
       continue;
     }
     const link = path.join(root, entry);
-    await fs.promises.rm(link, { force: true });
+    await fs.promises.rm(link, { recursive: true, force: true });
     await fs.promises.symlink(path.join(getInstallRoot(), entry), link, "junction");
   }
 }
