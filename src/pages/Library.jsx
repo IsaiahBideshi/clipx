@@ -4,7 +4,7 @@ import STOREDGAMES from "../data/games.json";
 import { supabase } from '../lib/supabase.js';
 import { useAuthSession } from "../lib/authSession.js";
 import { loadAccountData } from "../lib/accountApi.js";
-import { listClips, listUploadedGames, getClipShareUrl, getClipTagsError, deleteClip } from "../lib/clipsApi.js";
+import { listClips, listUploadedGames, getClipShareUrl, getClipTagsError, deleteClip, getClipDownload } from "../lib/clipsApi.js";
 import { isTextEntryActive } from '../lib/hotkeys.js';
 import { useBackdropClose, useEscapeKey } from "../lib/modalClose.js";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -12,6 +12,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import CloseIcon from '@mui/icons-material/Close';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
+import DownloadIcon from '@mui/icons-material/Download';
 import Tooltip from '@mui/material/Tooltip';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import TextField from '@mui/material/TextField';
@@ -187,7 +188,37 @@ function mergeOptions(...lists) {
   });
 }
 
-export default function Library() {
+async function downloadClip(session, clip, onDownloadQueueEvent) {
+  const id = crypto.randomUUID();
+  const name = clip.title || "Untitled clip";
+  const { data, error } = await getClipDownload(session, clip.blob_name)
+    .catch(() => ({ data: null, error: "Couldn't reach ClipX. Check your connection and try again." }));
+  if (!data?.url) {
+    onDownloadQueueEvent?.({ type: "startFailed", id, name, error: error || "Couldn't download this clip." });
+    return;
+  }
+
+  const filePath = await window.clipx.pickDownloadPath({ id, fileName: data.fileName });
+  if (!filePath) return;
+
+  onDownloadQueueEvent?.({
+    type: "started",
+    id,
+    name,
+    path: filePath,
+    pause: () => window.clipx.pauseDownload(id),
+    resume: () => window.clipx.resumeDownload(id),
+    cancel: () => window.clipx.cancelDownload(id),
+  });
+  const result = await window.clipx.downloadClip({ id, url: data.url });
+  if (result?.ok) {
+    onDownloadQueueEvent?.({ type: "success", id });
+  } else if (!result?.cancelled) {
+    onDownloadQueueEvent?.({ type: "failed", id, error: "Download failed. Check your connection and try again." });
+  }
+}
+
+export default function Library({ onDownloadQueueEvent }) {
   const [selectedClip, setSelectedClip] = useState(null);
   const [failedClipId, setFailedClipId] = useState(null);
   const [editingClip, setEditingClip] = useState(null);
@@ -279,6 +310,11 @@ export default function Library() {
 
   function canManageClip(clip) {
     return Boolean(clip.blob_name) && clip.owner_id === userId;
+  }
+
+  function getDownloadHandler(clip) {
+    if (!clip.blob_name || (clip.visibility !== "public" && clip.owner_id !== userId)) return undefined;
+    return () => downloadClip(session, clip, onDownloadQueueEvent);
   }
 
   function moveSelectedClip(direction) {
@@ -588,6 +624,7 @@ export default function Library() {
                 onContextMenu={canManageClip(clip) ? (position) => setContextMenu({ clip, position }) : undefined}
                 onEdit={canManageClip(clip) ? () => setEditingClip(clip) : undefined}
                 onDelete={canManageClip(clip) ? () => setClipToDelete(clip) : undefined}
+                onDownload={getDownloadHandler(clip)}
               />
             ))}
           {Array.from({ length: fillerCount }).map((_, i) => (
@@ -616,6 +653,7 @@ export default function Library() {
           onNextClip={() => moveSelectedClip(1)}
           onEdit={canManageClip(selectedClip) ? () => setEditingClip(selectedClip) : undefined}
           onDelete={canManageClip(selectedClip) ? () => setClipToDelete(selectedClip) : undefined}
+          onDownload={getDownloadHandler(selectedClip)}
         />
       )}
 
@@ -711,7 +749,7 @@ function AzureClipThumb({clip}) {
 }
 
 
-export function ClipCard({clip, userMap, onSelect, onContextMenu, onEdit, onDelete}) {
+export function ClipCard({clip, userMap, onSelect, onContextMenu, onEdit, onDelete, onDownload}) {
   const clipDate = new Date(clip.created_at).toLocaleString( undefined, { dateStyle: 'long', timeStyle: 'short' });
   const isAzure = Boolean(clip.blob_name);
   const game = clip.game_id != null ? GAME_BY_ID.get(clip.game_id) : null;
@@ -770,6 +808,21 @@ export function ClipCard({clip, userMap, onSelect, onContextMenu, onEdit, onDele
                 }}
               >
                 <DeleteIcon />
+              </button>
+            </Tooltip>
+          )}
+          {onDownload && (
+            <Tooltip title="Download">
+              <button
+                type="button"
+                className="clip-card-action"
+                aria-label="Download"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDownload();
+                }}
+              >
+                <DownloadIcon />
               </button>
             </Tooltip>
           )}
@@ -1018,7 +1071,7 @@ function getInitials(name) {
 
 // Legacy Component.
 
-export function VideoPreview({clip, onClose, onPrevClip, onNextClip, onEdit, onDelete}){
+export function VideoPreview({clip, onClose, onPrevClip, onNextClip, onEdit, onDelete, onDownload}){
   const isAzure = Boolean(clip.blob_name);
   const [streamUrl, setStreamUrl] = useState(null);
   const [originalUrl, setOriginalUrl] = useState(null);
@@ -1123,6 +1176,13 @@ export function VideoPreview({clip, onClose, onPrevClip, onNextClip, onEdit, onD
                   <Tooltip title="Delete clip">
                     <button type="button" className="video-action-button danger" aria-label="Delete clip" onClick={onDelete}>
                       <DeleteIcon />
+                    </button>
+                  </Tooltip>
+                )}
+                {onDownload && (
+                  <Tooltip title="Download">
+                    <button type="button" className="video-action-button" aria-label="Download" onClick={onDownload}>
+                      <DownloadIcon />
                     </button>
                   </Tooltip>
                 )}

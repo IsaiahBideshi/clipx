@@ -33,6 +33,13 @@ export async function deleteClip(session, id) {
   return response.json().catch(() => ({ data: null, error: "Invalid server response." }));
 }
 
+export async function getClipDownload(session, blobName) {
+  const response = await fetch(`${getApiBase()}/api/clips/stream?name=${encodeURIComponent(blobName)}&download=true`, {
+    headers: { Authorization: `Bearer ${session?.access_token}` },
+  });
+  return response.json().catch(() => ({ data: null, error: "Invalid server response." }));
+}
+
 export async function findDeletedClipIds(client, session, ids) {
   const deleted = [];
   for (let i = 0; i < ids.length; i += 100) {

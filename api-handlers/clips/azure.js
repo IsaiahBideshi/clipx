@@ -102,7 +102,7 @@ function resolveBlobIdentifier(blobNameOrUrl, containerName = CONTAINER_NAME) {
   }
 }
 
-export function getSasToken(blobNameOrUrl, permissions = 'r', containerName = CONTAINER_NAME) {
+export function getSasToken(blobNameOrUrl, permissions = 'r', containerName = CONTAINER_NAME, contentDisposition) {
   const { blobName, containerName: resolvedContainer } = resolveBlobIdentifier(blobNameOrUrl, containerName)
   assertSupportedContainer(resolvedContainer)
   const perms = BlobSASPermissions.parse(permissions)
@@ -113,12 +113,13 @@ export function getSasToken(blobNameOrUrl, permissions = 'r', containerName = CO
       blobName,
       permissions: perms,
       expiresOn: new Date(Date.now() + (perms.write ? 6 : 1) * 3600 * 1000),
+      contentDisposition,
     },
     getCredential()
   ).toString()
 }
 
-export async function getStreamUrl(blobNameOrUrl, permissions = 'r', containerName = CONTAINER_NAME) {
+export async function getStreamUrl(blobNameOrUrl, permissions = 'r', containerName = CONTAINER_NAME, contentDisposition) {
   const { blobName, containerName: resolvedContainer } = resolveBlobIdentifier(blobNameOrUrl, containerName)
   assertSupportedContainer(resolvedContainer)
   const perms = BlobSASPermissions.parse(permissions)
@@ -131,7 +132,24 @@ export async function getStreamUrl(blobNameOrUrl, permissions = 'r', containerNa
     }
   }
 
-  return `${getPublicBlobUrl(blobName, resolvedContainer)}?${getSasToken(blobName, perms.toString(), resolvedContainer)}`
+  return `${getPublicBlobUrl(blobName, resolvedContainer)}?${getSasToken(blobName, perms.toString(), resolvedContainer, contentDisposition)}`
+}
+
+export function getDownloadFileName(title, blobName) {
+  const extension = String(blobName).match(/\.[^./]+$/)?.[0] || '.mp4'
+  const name = [...String(title || '').replace(/[\x00-\x1f<>:"/\\|?*]/g, '')].slice(0, 100).join('').trim()
+  const safeName = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name) ? `_${name}` : name
+  return `${safeName || 'ClipX clip'}${extension}`
+}
+
+export function getDownloadDisposition(fileName) {
+  const asciiName = fileName.replace(/[^\x20-\x7e]/g, '_')
+  const encodedName = encodeURIComponent(fileName).replace(/['()]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+  return `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`
+}
+
+export function getDownloadUrl(blobName, fileName) {
+  return getStreamUrl(blobName, 'r', CONTAINER_NAME, getDownloadDisposition(fileName))
 }
 
 export function getStreamBlobName(blobName) {

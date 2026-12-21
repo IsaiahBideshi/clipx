@@ -7,14 +7,18 @@ import CloseIcon from "@mui/icons-material/Close";
 import CheckIcon from "@mui/icons-material/Check";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import FolderOpenIcon from "@mui/icons-material/FolderOpen";
+import PauseIcon from "@mui/icons-material/Pause";
 import { copyText } from "../lib/clipboard.js";
 import { getAccountInitials } from "../lib/accountApi.js";
 import { useNotifications } from "../lib/notifications.js";
 import { getNotificationContent } from "../lib/notificationItems.js";
 import { formatDate } from "./ClipCard.jsx";
 
+const RUNNING_TEXT = { save: "Saving ", upload: "Uploading ", download: "Downloading " };
+
 function isRunning(item) {
-  return item.status === "saving" || item.status === "uploading";
+  return item.status === "saving" || item.status === "uploading" || item.status === "downloading";
 }
 
 export default function NotificationsMenu({ session, localItems, setLocalItems }) {
@@ -26,6 +30,10 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
   const { notifications, unseenCount, markSeen, dismiss, dismissAll, respond } = useNotifications(session);
 
   const running = localItems.some(isRunning);
+  const transfers = localItems.filter((item) => isRunning(item) && item.progress != null);
+  const transferProgress = transfers.length
+    ? transfers.reduce((sum, item) => sum + item.progress, 0) / transfers.length
+    : null;
   const unseen = unseenCount + localItems.filter((item) => !isRunning(item) && !item.seen).length;
   const items = [
     ...localItems.map((item) => ({ ...item, key: `${item.kind}:${item.id}`, time: item.createdAt })),
@@ -48,8 +56,19 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
 
   function handleClose() {
     setAnchor(null);
-    setConfirmCancelKey(null);
+    stopConfirmingCancel();
     markAllSeen();
+  }
+
+  function startConfirmingCancel(item) {
+    stopConfirmingCancel();
+    item.pause?.();
+    setConfirmCancelKey(item.key);
+  }
+
+  function stopConfirmingCancel() {
+    items.find((item) => item.key === confirmCancelKey)?.resume?.();
+    setConfirmCancelKey(null);
   }
 
   function dismissLocal(key) {
@@ -161,25 +180,29 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
       detail = <span className="notification-detail failed" title={failedText}>{failedText}</span>;
     } else if (item.status === "saved") {
       detail = <span className="notification-detail">Saved to your Saved Clips</span>;
+    } else if (item.status === "downloaded") {
+      detail = <span className="notification-detail">Downloaded</span>;
     } else if (item.status === "uploaded") {
       const text = item.shareUrl ? "Uploaded!" : "Uploaded. Only public clips get a share link.";
       detail = <span className="notification-detail" title={text}>{text}</span>;
     }
-    const confirmingCancel = item.status === "uploading" && confirmCancelKey === item.key;
+    const confirmingCancel = isRunning(item) && confirmCancelKey === item.key;
+    const transfer = item.kind === "download" ? "download" : "upload";
+    const paused = confirmingCancel && item.kind === "download";
 
     return (
       <li key={item.key} className="notification-item">
         <div className="notification-main">
           <span className={`notification-status ${item.status}`}>
-            {isRunning(item) && <span className="notification-spinner" />}
-            {(item.status === "saved" || item.status === "uploaded") && <CheckIcon />}
+            {isRunning(item) && (paused ? <PauseIcon /> : <span className="notification-spinner" />)}
+            {(item.status === "saved" || item.status === "uploaded" || item.status === "downloaded") && <CheckIcon />}
             {item.status === "failed" && <ErrorOutlineIcon />}
           </span>
           <span className="notification-body">
             <span className="notification-text notification-name">
-              {confirmingCancel ? "Cancel Upload?" : (
+              {confirmingCancel ? (transfer === "download" ? "Cancel Download?" : "Cancel Upload?") : (
                 <>
-                  {isRunning(item) && (item.kind === "save" ? "Saving " : "Uploading ")}
+                  {isRunning(item) && RUNNING_TEXT[item.kind]}
                   <strong>{item.name}</strong>
                 </>
               )}
@@ -194,15 +217,15 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
             {!isRunning(item) && detail}
           </span>
         </div>
-        {item.status === "uploading" && item.cancel && (
+        {isRunning(item) && item.cancel && (
           <div className="notification-actions">
             {confirmingCancel ? (
               <>
                 <button
                   type="button"
                   className="notification-icon-button accept"
-                  aria-label="Cancel upload"
-                  title="Cancel upload"
+                  aria-label={`Cancel ${transfer}`}
+                  title={`Cancel ${transfer}`}
                   onClick={() => {
                     item.cancel();
                     dismissLocal(item.key);
@@ -213,10 +236,10 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
                 <button
                   type="button"
                   className="notification-icon-button decline"
-                  aria-label="Keep uploading"
-                  title="Keep uploading"
+                  aria-label={`Keep ${transfer}ing`}
+                  title={`Keep ${transfer}ing`}
                   autoFocus
-                  onClick={() => setConfirmCancelKey(null)}
+                  onClick={stopConfirmingCancel}
                 >
                   <CloseIcon />
                 </button>
@@ -225,9 +248,9 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
               <button
                 type="button"
                 className="notification-icon-button"
-                aria-label="Cancel upload"
-                title="Cancel upload"
-                onClick={() => setConfirmCancelKey(item.key)}
+                aria-label={`Cancel ${transfer}`}
+                title={`Cancel ${transfer}`}
+                onClick={() => startConfirmingCancel(item)}
               >
                 <CloseIcon />
               </button>
@@ -236,6 +259,12 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
         )}
         {!isRunning(item) && (
           <div className="notification-actions">
+            {item.status === "downloaded" && (
+              <button type="button" className="notification-copy" onClick={() => window.clipx?.openInExplorer?.(item.path)}>
+                <FolderOpenIcon />
+                Show in folder
+              </button>
+            )}
             {item.status === "uploaded" && item.shareUrl && (
               <button
                 type="button"
@@ -264,7 +293,12 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
       >
         <span className="nav-notifications-icon">
           <NotificationsNoneIcon fontSize="small" />
-          {running && <span className="nav-notifications-ring" />}
+          {running && (
+            <span
+              className={`nav-notifications-ring${transferProgress != null ? " determinate" : ""}`}
+              style={transferProgress != null ? { "--ring-progress": `${transferProgress}%` } : undefined}
+            />
+          )}
           {unseen > 0 && <span className="nav-notifications-badge">{unseen > 99 ? "99+" : unseen}</span>}
         </span>
       </button>

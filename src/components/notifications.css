@@ -42,6 +42,20 @@
   animation: notification-spin 0.8s linear infinite;
 }
 
+@property --ring-progress {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+.nav-notifications-ring.determinate {
+  border: none;
+  background: conic-gradient(var(--accent) var(--ring-progress), rgba(var(--accent-rgb), 0.25) 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  animation: none;
+  transition: --ring-progress 0.3s ease;
+}
+
 .notifications-panel.MuiPaper-root {
   width: min(360px, calc(100vw - 32px));
   margin-top: 6px;
@@ -160,7 +174,8 @@ button.notification-main:focus-visible {
 }
 
 .notification-status.saved,
-.notification-status.uploaded {
+.notification-status.uploaded,
+.notification-status.downloaded {
   background: rgba(129, 199, 132, 0.14);
   color: #81c784;
 }

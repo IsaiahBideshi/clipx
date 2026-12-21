@@ -8,6 +8,7 @@ import { app } from "electron";
 import { rename } from "fs/promises";
 
 import { resolveFfmpegPath } from "../utils/ffmpeg.js";
+import { renameWithRetry } from "../utils/videoFiles.js";
 import { STREAM_COPY_BITRATE, renderStreamCopy } from "../utils/streamCopy.js";
 import { uploadClipFiles, deleteClipBlobs } from "../utils/clipUpload.js";
 import { getIndexedClipData, setIndexedClipMetadata, markIndexedClipMissing, getWatchedRootForPath, upsertIndexedClip, getCachedThumbnailPath, getClipGroup, forgetClipUploads, moveClipReferences, isIndexedClipNew, getLegacyClipDataPath } from "./clipIndexService.js";
@@ -410,19 +411,6 @@ async function extractTracks(clipPath, background) {
 
   await pruneTracksCache(path.dirname(outputDir)).catch((error) => console.error("ClipX: Failed to prune the audio track cache:", error));
   return outputs;
-}
-
-async function renameWithRetry(from, to) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await fs.promises.rename(from, to);
-    } catch (error) {
-      if (attempt === 10 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) {
-        throw error;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  }
 }
 
 async function getDirSize(dirPath) {

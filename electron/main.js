@@ -22,7 +22,8 @@ import { applyClippingOptions, finishSaving, isSaving, stopClipping } from "./se
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const appIconPath = path.join(__dirname, "assets", "clipx_icon.ico");
+let appIcon = path.join(__dirname, "assets", "clipx_icon.ico");
+const appName = isDev ? "ClipX Dev" : "ClipX";
 const devServerUrl = process.env.ELECTRON_RENDERER_URL || "http://localhost:5173";
 const distPath = path.join(app.getAppPath(), "dist");
 const STARTUP_MINIMIZED_ARG = "--clipx-startup-minimized";
@@ -136,11 +137,11 @@ function ensureTray() {
     return tray;
   }
 
-  tray = new Tray(appIconPath);
-  tray.setToolTip("ClipX");
+  tray = new Tray(appIcon);
+  tray.setToolTip(appName);
   tray.setContextMenu(Menu.buildFromTemplate([
     {
-      label: "Show ClipX",
+      label: `Show ${appName}`,
       click: () => {
         showMainWindow();
       },
@@ -149,7 +150,7 @@ function ensureTray() {
       type: "separator",
     },
     {
-      label: "Quit ClipX",
+      label: `Quit ${appName}`,
       click: () => {
         isQuitting = true;
         app.quit();
@@ -221,7 +222,7 @@ async function createWindow({ show = true } = {}) {
     height: 850,
     show,
     fullscreenable: true,
-    icon: appIconPath,
+    icon: appIcon,
     frame: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -316,7 +317,7 @@ function createUpdateWindow() {
     maximizable: false,
     fullscreenable: false,
     backgroundColor: "#1e1f22",
-    icon: appIconPath,
+    icon: appIcon,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -363,6 +364,12 @@ if (!hasSingleInstanceLock) {
     registerClipxProtocol(protocol);
     registerIpcHandlers();
     initializeUpdates();
+    if (isDev) {
+      const devIcon = await app.getFileIcon(process.execPath, { size: "normal" }).catch(() => null);
+      if (devIcon && !devIcon.isEmpty()) {
+        appIcon = devIcon;
+      }
+    }
     ensureTray();
     const updateInstalled = await checkForUpdatesAndInstall({ onDownloadStart: createUpdateWindow });
     if (updateInstalled) {

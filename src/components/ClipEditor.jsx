@@ -618,11 +618,23 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
     const uploadId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const displayName = title?.trim() || getEditableClipName(clip?.name) || "Untitled Clip";
     let cancelled = false;
+    let paused = null;
+    let resumeUpload = () => {};
+    const pause = () => {
+      paused ??= new Promise((resolve) => {
+        resumeUpload = resolve;
+      });
+    };
+    const resume = () => {
+      resumeUpload();
+      paused = null;
+    };
     const cancel = () => {
       cancelled = true;
+      resume();
       window.clipx.cancelUpload?.(uploadId);
     };
-    onUploadQueueEvent?.({ type: "started", id: uploadId, name: displayName, path: clip?.path, cancel });
+    onUploadQueueEvent?.({ type: "started", id: uploadId, name: displayName, path: clip?.path, pause, resume, cancel });
 
     try {
       const tagsError = getClipTagsError(tags);
@@ -635,6 +647,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
 
       const response = await window.clipx.uploadClip({ id: uploadId, clip, start, end, title: displayName, game, tags, userId, mix, screen });
       if (response?.status === 200) {
+        await paused;
         if (cancelled) {
           await window.clipx.deleteClipBlob({ blobName: response.blobName, thumbnailBlobName: response.thumbnailBlobName })
             .catch((cleanupError) => console.error("Failed to delete a cancelled upload:", cleanupError));
