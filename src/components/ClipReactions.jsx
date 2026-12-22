@@ -3,20 +3,17 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Popover from "@mui/material/Popover";
 import AddReactionOutlinedIcon from "@mui/icons-material/AddReactionOutlined";
 import { supabase } from "../lib/supabase.js";
-import { REACTIONS, countReactions, formatReactors } from "../lib/clipSocial.js";
+import { REACTIONS, countReactions, fetchAllRows, formatReactors } from "../lib/clipSocial.js";
 import { formatCount } from "../lib/clipViews.js";
 import "./clipsocial.css";
 
-async function fetchReactions(clipId) {
-  const { data, error } = await supabase
+function fetchReactions(clipId) {
+  return fetchAllRows(() => supabase
     .from("clip_reactions")
-    .select("emoji, user:users!user_id(id, username)")
+    .select("emoji, user:users!user_id(id, username)", { count: "exact" })
     .eq("clip_id", clipId)
-    .order("created_at");
-  if (error) {
-    throw error;
-  }
-  return data;
+    .order("created_at")
+    .order("id"));
 }
 
 export default function ClipReactions({ clip, userId, onChange }) {

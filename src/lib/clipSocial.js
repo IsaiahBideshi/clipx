@@ -1,5 +1,6 @@
 const MIN_PIN_GAP = 0.015;
 const MAX_NAMES = 10;
+const MAX_ROWS = 1000;
 
 export const COMMENT_MAX_LENGTH = 300;
 
@@ -11,6 +12,20 @@ export const REACTIONS = [
   { key: "clap", emoji: "👏", name: "Clap" },
   { key: "love", emoji: "❤️", name: "Love" },
 ];
+
+export async function fetchAllRows(createQuery) {
+  const rows = [];
+  let total;
+  do {
+    const { data, count, error } = await createQuery().range(rows.length, rows.length + MAX_ROWS - 1);
+    if (error) {
+      throw error;
+    }
+    rows.push(...data);
+    total = data.length ? count : 0;
+  } while (rows.length < total);
+  return rows;
+}
 
 export function canSeeComments(clip, userId, isFriend) {
   if (clip.owner_id === userId) {

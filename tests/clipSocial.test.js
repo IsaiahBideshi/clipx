@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   canSeeComments,
   countReactions,
+  fetchAllRows,
   findMentionQuery,
   formatReactors,
   formatTime,
@@ -14,6 +15,32 @@ import {
 const sam = { id: "1", username: "Sam" };
 const samOkafor = { id: "2", username: "Sam Okafor" };
 const mentioned = (text, users) => splitMentions(text, users).filter((part) => part.user).map((part) => part.user.id);
+
+function fakeQuery(total, maxRows, ranges = []) {
+  return () => ({
+    range: async (from, to) => {
+      ranges.push(from);
+      const length = Math.max(0, Math.min(to + 1, from + maxRows, total) - from);
+      return { data: Array.from({ length }, (_, i) => from + i), count: total, error: null };
+    },
+  });
+}
+
+test("loads every row when there are more than one request returns", async () => {
+  for (const [total, maxRows, requests] of [[0, 1000, 1], [1000, 1000, 1], [2300, 1000, 3], [250, 100, 3]]) {
+    const ranges = [];
+    const rows = await fetchAllRows(fakeQuery(total, maxRows, ranges));
+    assert.deepEqual(rows, Array.from({ length: total }, (_, i) => i));
+    assert.equal(ranges.length, requests);
+  }
+});
+
+test("stops when rows disappear while loading, and fails when a request does", async () => {
+  const gone = [{ data: [1, 2], count: 4 }, { data: [], count: 4 }];
+  assert.deepEqual(await fetchAllRows(() => ({ range: async () => gone.shift() })), [1, 2]);
+  const failing = [{ data: [1], count: 2 }, { data: null, error: new Error("offline") }];
+  await assert.rejects(fetchAllRows(() => ({ range: async () => failing.shift() })), /offline/);
+});
 
 test("only people who can comment see the comments", () => {
   const clip = { owner_id: "me", tags: [{ user_id: "maya" }, { label: "Guest" }] };

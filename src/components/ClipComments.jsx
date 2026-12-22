@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "../lib/supabase.js";
-import { COMMENT_MAX_LENGTH, findMentionQuery, formatTime, splitMentions } from "../lib/clipSocial.js";
+import { COMMENT_MAX_LENGTH, fetchAllRows, findMentionQuery, formatTime, splitMentions } from "../lib/clipSocial.js";
 import { formatDate } from "./ClipCard.jsx";
 import UserAvatar from "./UserAvatar.jsx";
 import "./clipsocial.css";
@@ -11,16 +11,14 @@ const MAX_SUGGESTIONS = 5;
 const CONNECTION_ERROR = "Check your connection and try again.";
 
 async function fetchComments(clipId) {
-  const { data, error } = await supabase
+  const comments = await fetchAllRows(() => supabase
     .from("clip_comments")
-    .select("id, body, at_seconds, mentions, created_at, user:users!user_id(id, username, avatar_url)")
+    .select("id, body, at_seconds, mentions, created_at, user:users!user_id(id, username, avatar_url)", { count: "exact" })
     .eq("clip_id", clipId)
-    .order("created_at");
-  if (error) {
-    throw error;
-  }
+    .order("created_at")
+    .order("id"));
 
-  const mentionedIds = Array.from(new Set(data.flatMap((comment) => comment.mentions)));
+  const mentionedIds = Array.from(new Set(comments.flatMap((comment) => comment.mentions)));
   let users = [];
   if (mentionedIds.length) {
     const { data: mentionedUsers, error: usersError } = await supabase
@@ -32,7 +30,7 @@ async function fetchComments(clipId) {
     }
     users = (mentionedUsers || []).filter((user) => user.username);
   }
-  return data.map((comment) => ({
+  return comments.map((comment) => ({
     ...comment,
     mentions: users.filter((user) => comment.mentions.includes(user.id)),
   }));
@@ -88,6 +86,7 @@ export default function ClipComments({ clip, userId, query, time, onChange, onPa
   const [highlighted, setHighlighted] = useState(0);
   const [pinned, setPinned] = useState(false);
   const [posting, setPosting] = useState(false);
+  const [savingAccess, setSavingAccess] = useState(false);
   const [error, setError] = useState("");
   const [focusedId, setFocusedId] = useState(clip.openComment);
 
@@ -208,7 +207,9 @@ export default function ClipComments({ clip, userId, query, time, onChange, onPa
     event.target.blur();
     setError("");
     onChange({ comment_access: value });
+    setSavingAccess(true);
     const { error: accessError } = await supabase.from("clips").update({ comment_access: value }).eq("id", clip.id);
+    setSavingAccess(false);
     if (accessError) {
       console.error("Failed to change who can comment:", accessError);
       onChange({ comment_access: access });
@@ -269,7 +270,7 @@ export default function ClipComments({ clip, userId, query, time, onChange, onPa
         {isOwner && (
           <label className="clip-comments-access">
             Who can comment
-            <select value={access} onChange={changeAccess}>
+            <select value={access} disabled={savingAccess} onChange={changeAccess}>
               <option value="friends">Friends</option>
               <option value="tagged">Tagged friends</option>
               <option value="off">Nobody</option>

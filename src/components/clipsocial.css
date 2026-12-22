@@ -204,6 +204,10 @@
   cursor: pointer;
 }
 
+.clip-comments-access select:disabled {
+  cursor: default;
+}
+
 .clip-comments-access option {
   background: #1a1d27;
 }
