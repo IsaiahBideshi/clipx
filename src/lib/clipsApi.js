@@ -33,6 +33,25 @@ export async function deleteClip(session, id) {
   return response.json().catch(() => ({ data: null, error: "Invalid server response." }));
 }
 
+export async function recordClipView(session, clipId) {
+  const response = await fetch(`${getApiBase()}/api/clips/views`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${session?.access_token}`,
+    },
+    body: JSON.stringify({ clipId }),
+  });
+  return response.json().catch(() => ({ data: null, error: "Invalid server response." }));
+}
+
+export async function listClipViewers(session, clipId) {
+  const response = await fetch(`${getApiBase()}/api/clips/views?clipId=${encodeURIComponent(clipId)}`, {
+    headers: { Authorization: `Bearer ${session?.access_token}` },
+  });
+  return response.json().catch(() => ({ data: null, error: "Invalid server response." }));
+}
+
 export async function getClipDownload(session, blobName) {
   const response = await fetch(`${getApiBase()}/api/clips/stream?name=${encodeURIComponent(blobName)}&download=true`, {
     headers: { Authorization: `Bearer ${session?.access_token}` },

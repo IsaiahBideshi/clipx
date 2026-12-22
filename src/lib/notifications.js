@@ -10,7 +10,7 @@ const FRIEND_TYPES = ["friend_request", "friend_accepted", "friend_removed"];
 async function fetchNotifications() {
   const { data, error } = await supabase
     .from("notifications")
-    .select("id, type, actor_id, clip_id, created_at, actor:users!actor_id(username, avatar_url), clip:clips(title)")
+    .select("id, type, actor_id, clip_id, created_at, actor:users!actor_id(username, avatar_url), clip:clips(title), reaction:clip_reactions(emoji), comment:clip_comments(id, body, at_seconds)")
     .order("created_at", { ascending: false })
     .limit(NOTIFICATIONS_LIMIT);
 
@@ -62,9 +62,14 @@ export function useNotifications(session) {
       return undefined;
     }
 
-    const refresh = (payload) => (FRIEND_TYPES.includes(payload.new?.type)
-      ? refreshFriendQueries(userId)
-      : queryClient.invalidateQueries({ queryKey: ["notifications", userId] }));
+    const refresh = (payload) => {
+      if (FRIEND_TYPES.includes(payload.new?.type)) {
+        refreshFriendQueries(userId);
+        return;
+      }
+      queryClient.invalidateQueries({ queryKey: ["notifications", userId] });
+      queryClient.invalidateQueries({ queryKey: ["clipSocial"] });
+    };
     const filter = `user_id=eq.${userId}`;
     const channel = supabase
       .channel(`notifications:${userId}`)

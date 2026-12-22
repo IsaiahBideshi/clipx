@@ -23,7 +23,7 @@ test("falls back to Someone when the actor is gone", () => {
 });
 
 test("skips types this version doesn't know", () => {
-  assert.equal(getNotificationContent({ type: "clip_reaction" }), null);
+  assert.equal(getNotificationContent({ type: "clip_poke" }), null);
   assert.equal(getNotificationContent(null), null);
 });
 
@@ -75,6 +75,48 @@ test("groups clip notifications from the same person into one card", () => {
   assert.equal(text(content) + content.title, "Alex uploaded 2 clips");
   assert.equal(content.link, "/library");
   assert.equal(grouped[2].count, 1);
+});
+
+test("groups reactions to the same clip into one card", () => {
+  const reaction = (id, actor_id, clip_id, emoji) => ({
+    id, type: "clip_reaction", actor_id, clip_id, actor: { username: actor_id }, clip: { title: "Ace" }, reaction: { emoji },
+  });
+  const grouped = groupNotifications([
+    reaction("1", "Maya", "c1", "fire"),
+    reaction("2", "Dev", "c1", "dead"),
+    reaction("3", "Sam", "c2", "wow"),
+    reaction("4", "Theo", "c1", "fire"),
+    reaction("5", "Maya", "c1", "dead"),
+    reaction("6", "Maya", "c1", "fire"),
+  ]);
+  assert.deepEqual(grouped.map((item) => item.ids), [["1", "2", "4", "5", "6"], ["3"]]);
+
+  const content = getNotificationContent(grouped[0]);
+  assert.equal(text(content) + content.title, "Maya and 2 others reacted to Ace");
+  assert.equal(content.detail, "🔥 3  💀 2");
+  assert.equal(content.badge, "🔥");
+  assert.equal(content.link, "/library?clip=c1");
+
+  const single = getNotificationContent(grouped[1]);
+  assert.equal(text(single) + single.title, "Sam reacted to Ace");
+});
+
+test("comment notifications quote the comment and open its moment", () => {
+  const comment = { id: "m1", type: "clip_comment", actor_id: "dev", clip_id: "c1", actor: { username: "Dev" }, clip: { title: "Ace" } };
+  const pinned = getNotificationContent({ ...comment, comment: { id: "k1", body: "He never checked", at_seconds: 6.4 } });
+  assert.equal(text(pinned) + pinned.title, "Dev commented on Ace");
+  assert.equal(pinned.detail, "At 0:06: “He never checked”");
+  assert.equal(pinned.link, "/library?clip=c1&comment=k1&t=6.4");
+
+  const mention = getNotificationContent({ ...comment, type: "clip_mention", comment: { id: "k2", body: "@You", at_seconds: null } });
+  assert.equal(text(mention) + mention.title, "Dev mentioned you on Ace");
+  assert.equal(mention.detail, "“@You”");
+  assert.equal(mention.link, "/library?clip=c1&comment=k2");
+
+  const hidden = getNotificationContent({ ...comment, comment: null });
+  assert.equal(hidden.detail, undefined);
+  assert.equal(hidden.link, "/library?clip=c1");
+  assert.equal(groupNotifications([comment, { ...comment, id: "m2" }]).length, 2);
 });
 
 test("a clipping error while recording reads as stopped, then restarted", () => {

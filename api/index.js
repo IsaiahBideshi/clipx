@@ -6,6 +6,7 @@ import games from "../api-handlers/games.js";
 import clips from "../api-handlers/clips/clips.js";
 import clipsFiles from "../api-handlers/clips/files.js";
 import clipsStream from "../api-handlers/clips/stream.js";
+import clipsViews from "../api-handlers/clips/views.js";
 import clipShare from "../api-handlers/clips/share.js";
 import googleToken from "../api-handlers/google/token.js";
 import account from "../api-handlers/account/account.js";
@@ -19,6 +20,7 @@ const routes = {
   "/api/clips": clips,
   "/api/clips/files": clipsFiles,
   "/api/clips/stream": clipsStream,
+  "/api/clips/views": clipsViews,
   "/api/account": account,
   "/api/google/token": googleToken,
 };

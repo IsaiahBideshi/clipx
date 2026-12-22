@@ -11,16 +11,11 @@ import FullscreenExitIcon from "@mui/icons-material/FullscreenExit";
 import HdIcon from "@mui/icons-material/Hd";
 import SdIcon from "@mui/icons-material/Sd";
 import { isTextEntryActive } from "../lib/hotkeys.js";
+import { formatTime, spreadPins } from "../lib/clipSocial.js";
+import { hasWatched } from "../lib/clipViews.js";
 import "./player.css";
 
 const IDLE_HIDE_MS = 1200;
-
-function formatTime(timeInSeconds) {
-  if (!Number.isFinite(timeInSeconds) || timeInSeconds < 0) return "0:00";
-  const minutes = Math.floor(timeInSeconds / 60);
-  const seconds = Math.floor(timeInSeconds % 60);
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}
 
 export default function VideoPlayer({
   ref,
@@ -35,6 +30,7 @@ export default function VideoPlayer({
   showSkipButtons = false,
   className,
   header,
+  pins = [],
   onNextClip,
   onPrevClip,
   onLoadedMetadata,
@@ -42,6 +38,7 @@ export default function VideoPlayer({
   onPlay,
   onPause,
   onEnded,
+  onWatched,
   onVolumeChange,
   onKeyDown,
   autoPlay = true
@@ -53,6 +50,7 @@ export default function VideoPlayer({
   const autoplayedRef = useRef(false);
   const stateRef = useRef({});
   const resumeRef = useRef(null);
+  const watchedRef = useRef(false);
 
   const [useOriginal, setUseOriginal] = useState(false);
   const [duration, setDuration] = useState(0);
@@ -74,9 +72,10 @@ export default function VideoPlayer({
     ? ((currentSafe - start) / (end - start)) * 100
     : 0;
   const shouldUseIdleUi = isFullscreen && isMouseIdle;
+  const pinPositions = durationSafe ? spreadPins(pins.map((pin) => Math.min(pin.at / durationSafe, 1))) : [];
 
   useEffect(() => {
-    callbacksRef.current = { onLoadedMetadata, onTimeUpdate, onPlay, onPause, onEnded, onVolumeChange, onKeyDown, onNextClip, onPrevClip };
+    callbacksRef.current = { onLoadedMetadata, onTimeUpdate, onPlay, onPause, onEnded, onWatched, onVolumeChange, onKeyDown, onNextClip, onPrevClip };
   });
 
   useEffect(() => {
@@ -376,6 +375,10 @@ export default function VideoPlayer({
         onTimeUpdate={(e) => {
           const t = e.target.currentTime;
           const el = e.target;
+          if (!watchedRef.current && hasWatched(el.played, el.duration)) {
+            watchedRef.current = true;
+            callbacksRef.current.onWatched?.();
+          }
           if (end > start && t >= end && !el.paused) {
             el.pause();
             el.currentTime = start;
@@ -426,17 +429,42 @@ export default function VideoPlayer({
       <div className={`video-player-controls ${shouldUseIdleUi ? "controls-hidden" : ""}`} onClick={(e) => e.stopPropagation()}>
         <div className="video-progress-row">
           <span>{formatTime(currentTime - start)}</span>
-          <input
-            type="range"
-            min={start}
-            max={end}
-            step={0.01}
-            value={currentSafe}
-            onChange={(e) => seek(Number(e.target.value))}
-            onPointerUp={(e) => e.currentTarget.blur()}
-            aria-label="Seek"
-            className="video-seek-slider"
-          />
+          <div className="video-seek">
+            {pinPositions.length > 0 && (
+              <div className="video-pins">
+                {pins.map((pin, index) => (
+                  <button
+                    key={pin.id}
+                    type="button"
+                    className={`video-pin${pin.active ? " active" : ""}`}
+                    style={{ left: `${pinPositions[index] * 100}%` }}
+                    aria-label={`${pin.name} at ${formatTime(pin.at)}: ${pin.text}`}
+                    onClick={pin.onClick}
+                  >
+                    {pin.avatar}
+                    <span
+                      className="video-pin-tip"
+                      style={{ transform: `translateX(-${pinPositions[index] * 100}%)` }}
+                      aria-hidden="true"
+                    >
+                      {pin.text}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <input
+              type="range"
+              min={start}
+              max={end}
+              step={0.01}
+              value={currentSafe}
+              onChange={(e) => seek(Number(e.target.value))}
+              onPointerUp={(e) => e.currentTarget.blur()}
+              aria-label="Seek"
+              className="video-seek-slider"
+            />
+          </div>
           <span>{formatTime(Math.max(0, end - start))}</span>
         </div>
 

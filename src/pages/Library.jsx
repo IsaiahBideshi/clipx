@@ -4,7 +4,9 @@ import STOREDGAMES from "../data/games.json";
 import { supabase } from '../lib/supabase.js';
 import { useAuthSession } from "../lib/authSession.js";
 import { loadAccountData } from "../lib/accountApi.js";
-import { listClips, listUploadedGames, getClipShareUrl, getClipTagsError, deleteClip, getClipDownload } from "../lib/clipsApi.js";
+import { listClips, listUploadedGames, getClipShareUrl, getClipTagsError, deleteClip, getClipDownload, recordClipView, listClipViewers } from "../lib/clipsApi.js";
+import { formatCount, formatViews } from "../lib/clipViews.js";
+import { canSeeComments, getTopReactions } from "../lib/clipSocial.js";
 import { isTextEntryActive } from '../lib/hotkeys.js';
 import { useBackdropClose, useEscapeKey } from "../lib/modalClose.js";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -12,6 +14,9 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import CloseIcon from '@mui/icons-material/Close';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline';
+import Popover from '@mui/material/Popover';
 import TextField from '@mui/material/TextField';
 import AutoComplete from '@mui/material/Autocomplete';
 import InputAdornment from '@mui/material/InputAdornment';
@@ -27,6 +32,9 @@ import { FilterPanel, PageHero } from "../components/PageFilters.jsx";
 import TagsAutoComplete from "../components/TagsAutoComplete.jsx";
 import ClipDetailsFields from "../components/ClipDetailsFields.jsx";
 import ClipContextMenu from "../components/ClipContextMenu.jsx";
+import ClipComments, { isCommentActive, LockedComments, useClipComments } from "../components/ClipComments.jsx";
+import ClipReactions from "../components/ClipReactions.jsx";
+import UserAvatar from "../components/UserAvatar.jsx";
 import { formatDate } from "../components/ClipCard.jsx";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
 import { countFittingNames } from "../lib/tagNames.js";
@@ -39,6 +47,7 @@ const MIN_CARD_WIDTH = 270;
 const INITIAL_SKELETON_COUNT = 20;
 const LIBRARY_PAGE_SIZE = 50;
 const MAX_TAG_AVATARS = 3;
+const VISIBILITY_LABELS = { public: "Public", friends: "Friends only", private: "Only you can see this" };
 const GAME_BY_ID = new Map(STOREDGAMES.map((game) => [game.id, game]));
 
 async function fetchLibraryClips(session, filters, offset = 0) {
@@ -66,6 +75,9 @@ async function fetchLibraryClips(session, filters, offset = 0) {
   if (filters.privateOnly) {
     query.private = "true";
   }
+  if (filters.sort) {
+    query.sort = filters.sort;
+  }
   if (filters.tags?.length) {
     query.tagIds = filters.tags.filter((tag) => tag?.id).map((tag) => tag.id).join(",");
     query.tagLabels = JSON.stringify(filters.tags.filter((tag) => typeof tag === "string"));
@@ -78,19 +90,29 @@ async function fetchLibraryClips(session, filters, offset = 0) {
 
   const clips = data || [];
   let tags = [];
+  let reactions = [];
   if (clips.length > 0) {
-    const { data: tagRows, error: tagsError } = await supabase
-      .from("clip_tags")
-      .select("clip_id, user_id, label")
-      .in("clip_id", clips.map((clip) => clip.id));
-    if (tagsError) {
-      console.error("Failed to load clip tags:", tagsError);
+    const clipIds = clips.map((clip) => clip.id);
+    const [tagsResult, reactionsResult] = await Promise.all([
+      supabase.from("clip_tags").select("clip_id, user_id, label").in("clip_id", clipIds),
+      supabase.from("clip_reactions").select("clip_id, emoji").eq("user_id", session.user.id).in("clip_id", clipIds),
+    ]);
+    if (tagsResult.error) {
+      console.error("Failed to load clip tags:", tagsResult.error);
     }
-    tags = tagRows || [];
+    if (reactionsResult.error) {
+      console.error("Failed to load your reactions:", reactionsResult.error);
+    }
+    tags = tagsResult.data || [];
+    reactions = reactionsResult.data || [];
   }
 
   return {
-    clips: clips.map((clip) => ({ ...clip, tags: tags.filter((tag) => tag.clip_id === clip.id) })),
+    clips: clips.map((clip) => ({
+      ...clip,
+      tags: tags.filter((tag) => tag.clip_id === clip.id),
+      my_reactions: reactions.filter((reaction) => reaction.clip_id === clip.id).map((reaction) => reaction.emoji),
+    })),
     count: count ?? clips.length,
   };
 }
@@ -106,6 +128,7 @@ function libraryClipsKey(userId, filters) {
     filters.owner?.id ?? null,
     (filters.tags || []).map((tag) => tag?.id ?? tag),
     Boolean(filters.privateOnly),
+    filters.sort,
   ];
 }
 
@@ -230,14 +253,16 @@ export default function Library({ onDownloadQueueEvent }) {
   const { options: ownerOptions, loading: loadingOwners } = useSearch(ownerInput, searchOwners);
   const [draftPrivateOnly, setDraftPrivateOnly] = useState(false);
   const [filters, setFilters] = useState({ title: "", game: null, tags: [], owner: null, privateOnly: false });
+  const [sort, setSort] = useState("");
+  const [showComments, setShowComments] = useState(true);
   const { session, loading: loadingSession } = useAuthSession();
 
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const userId = session?.user?.id;
   const clipsQuery = useInfiniteQuery({
-    queryKey: libraryClipsKey(userId, filters),
-    queryFn: ({ pageParam = 0 }) => fetchLibraryClips(session, filters, pageParam),
+    queryKey: libraryClipsKey(userId, { ...filters, sort }),
+    queryFn: ({ pageParam = 0 }) => fetchLibraryClips(session, { ...filters, sort }, pageParam),
     enabled: Boolean(session),
     refetchOnMount: (query) => query.state.isInvalidated,
     initialPageParam: 0,
@@ -264,7 +289,7 @@ export default function Library({ onDownloadQueueEvent }) {
     refetchOnMount: (query) => query.state.isInvalidated,
     placeholderData: [],
   });
-  const clips = useMemo(() => (clipsQuery.data?.pages || []).flatMap((p) => p?.clips || []), [clipsQuery.data]);
+  const clips = useMemo(() => mergeOptions(...(clipsQuery.data?.pages || []).map((p) => p?.clips || [])), [clipsQuery.data]);
   const clipTotal = clipsQuery.data?.pages?.[0]?.count ?? clips.length;
   const friendsOptions = friendsOptionsQuery.data || [];
   const peopleOptions = account?.username
@@ -276,9 +301,9 @@ export default function Library({ onDownloadQueueEvent }) {
 
   const userIds = useMemo(
     () => Array.from(new Set(
-      clips.flatMap((clip) => [clip.owner_id, ...clip.tags.map((tag) => tag.user_id)]).filter(Boolean)
+      [...clips, selectedClip].filter(Boolean).flatMap((clip) => [clip.owner_id, ...clip.tags.map((tag) => tag.user_id)]).filter(Boolean)
     )),
-    [clips]
+    [clips, selectedClip]
   );
   const usersQuery = useQuery({
     queryKey: ["library", "users", userIds.join(",")],
@@ -293,7 +318,7 @@ export default function Library({ onDownloadQueueEvent }) {
       return data || [];
     },
     enabled: userIds.length > 0,
-    placeholderData: [],
+    placeholderData: (previous) => previous ?? [],
     refetchOnMount: "always",
   });
   const userMap = useMemo(
@@ -310,6 +335,32 @@ export default function Library({ onDownloadQueueEvent }) {
   function getDownloadHandler(clip) {
     if (!clip.blob_name || (clip.visibility !== "public" && clip.owner_id !== userId)) return undefined;
     return () => downloadClip(session, clip, onDownloadQueueEvent);
+  }
+
+  function updateClip(clipId, change) {
+    const apply = (clip) => (clip?.id === clipId ? { ...clip, ...change(clip) } : clip);
+    setSelectedClip(apply);
+    queryClient.setQueriesData({ queryKey: ["library", "clips", "feed"] }, (feed) => feed && {
+      ...feed,
+      pages: feed.pages.map((page) => ({ ...page, clips: page.clips.map(apply) })),
+    });
+  }
+
+  async function countView(clip) {
+    if (clip.owner_id === userId) return;
+
+    try {
+      const { data, error } = await recordClipView(session, clip.id);
+      if (error) {
+        throw new Error(error);
+      }
+      if (!data.counted) return;
+    } catch (error) {
+      console.error("Failed to record the view:", error);
+      return;
+    }
+
+    updateClip(clip.id, (current) => ({ views: (current.views ?? 0) + 1 }));
   }
 
   function moveSelectedClip(direction) {
@@ -370,15 +421,21 @@ export default function Library({ onDownloadQueueEvent }) {
     const clipId = searchParams.get("clip");
     if (!clipId || !session) return;
 
+    const openAt = searchParams.get("t");
+    const openComment = searchParams.get("comment");
     setFailedClipId(null);
     setSearchParams((params) => {
       params.delete("clip");
+      params.delete("t");
+      params.delete("comment");
       return params;
     }, { replace: true });
     fetchLibraryClips(session, { clipId })
       .then(({ clips: linked }) => {
         const clip = linked.find((item) => item.id === clipId);
-        if (clip) setSelectedClip(clip);
+        if (!clip) return;
+        if (openComment) setShowComments(true);
+        setSelectedClip({ ...clip, openAt: openAt && Number(openAt), openComment });
       })
       .catch((error) => {
         console.error("Failed to open the linked clip:", error);
@@ -462,7 +519,17 @@ export default function Library({ onDownloadQueueEvent }) {
           clipsQuery.refetch();
           uploadedGamesQuery.refetch();
         }}
-      />
+      >
+        <label className="library-sort">
+          Sort by
+          <select value={sort} onChange={(e) => setSort(e.target.value)}>
+            <option value="">Newest</option>
+            <option value="reactions">Most reactions</option>
+            <option value="comments">Most comments</option>
+            <option value="views">Most views</option>
+          </select>
+        </label>
+      </PageHero>
 
       <FilterPanel
         label="Search clips"
@@ -626,9 +693,15 @@ export default function Library({ onDownloadQueueEvent }) {
         <VideoPreview
           key={selectedClip.blob_name || selectedClip.youtube_video_id || selectedClip.id}
           clip={selectedClip}
+          owner={userMap[selectedClip.owner_id]}
+          isFriend={selectedClip.visibility === "friends" || friendsOptions.some((friend) => friend.id === selectedClip.owner_id)}
+          showComments={showComments}
+          onToggleComments={() => setShowComments((shown) => !shown)}
+          onClipChange={(changes) => updateClip(selectedClip.id, () => changes)}
           onClose={() => setSelectedClip(null)}
           onPrevClip={() => moveSelectedClip(-1)}
           onNextClip={() => moveSelectedClip(1)}
+          onWatched={() => countView(selectedClip)}
           onOpenMenu={getDownloadHandler(selectedClip) ? (position) => setContextMenu({ clip: selectedClip, position }) : undefined}
         />
       )}
@@ -725,6 +798,9 @@ export function ClipCard({clip, userMap, onSelect, onContextMenu}) {
   const tagged = clip.tags
     .map((tag) => (tag.user_id ? userMap[tag.user_id] : { username: tag.label }))
     .filter(Boolean);
+  const shared = clip.visibility !== "private";
+  const reactions = shared && clip.reactions > 0 ? clip.reactions : 0;
+  const comments = shared && clip.comments > 0 ? clip.comments : 0;
 
   return (
     <div
@@ -745,6 +821,12 @@ export function ClipCard({clip, userMap, onSelect, onContextMenu}) {
           <div className="clip-private-badge" title="Private — only you can see this clip">
             <LockOutlinedIcon />
             <span>Private</span>
+          </div>
+        )}
+        {clip.visibility !== "private" && clip.views > 0 && (
+          <div className="clip-views-badge" title={formatViews(clip.views)}>
+            <VisibilityOutlinedIcon />
+            <span>{formatCount(clip.views)}</span>
           </div>
         )}
         <button
@@ -780,17 +862,36 @@ export function ClipCard({clip, userMap, onSelect, onContextMenu}) {
         )}
         <span title={clipDate}>{formatDate(clip.created_at)}</span>
       </div>
-      {tagged.length > 0 && (
-        <div className="clip-tagged" title={`Tagged: ${tagged.map((user) => user.username).join(", ")}`}>
-          <div className="clip-tag-stack">
-            {tagged.slice(0, MAX_TAG_AVATARS).map((user, index) => (
-              <UserAvatar key={index} user={user} className="clip-tag-avatar" />
-            ))}
-            {tagged.length > MAX_TAG_AVATARS && (
-              <div className="clip-tag-avatar clip-tag-more">+{tagged.length - MAX_TAG_AVATARS}</div>
-            )}
-          </div>
-          <TagNames names={tagged.map((user) => user.username)} />
+      {(tagged.length > 0 || reactions > 0 || comments > 0) && (
+        <div className="clip-tagged">
+          {tagged.length > 0 && (
+            <div className="clip-tag-people" title={`Tagged: ${tagged.map((user) => user.username).join(", ")}`}>
+              <div className="clip-tag-stack">
+                {tagged.slice(0, MAX_TAG_AVATARS).map((user, index) => (
+                  <UserAvatar key={index} user={user} className="clip-tag-avatar" />
+                ))}
+                {tagged.length > MAX_TAG_AVATARS && (
+                  <div className="clip-tag-avatar clip-tag-more">+{tagged.length - MAX_TAG_AVATARS}</div>
+                )}
+              </div>
+              <TagNames names={tagged.map((user) => user.username)} />
+            </div>
+          )}
+          {reactions > 0 && (
+            <span
+              className={`clip-card-total clip-card-reactions${clip.my_reactions?.length ? " mine" : ""}`}
+              title={`${reactions} reaction${reactions === 1 ? "" : "s"}`}
+            >
+              <span>{getTopReactions(clip.reaction_counts).slice(0, 2).map(({ emoji }) => emoji).join("")}</span>
+              {formatCount(reactions)}
+            </span>
+          )}
+          {comments > 0 && (
+            <span className="clip-card-total" title={`${comments} comment${comments === 1 ? "" : "s"}`}>
+              <ChatBubbleOutlineIcon />
+              {formatCount(comments)}
+            </span>
+          )}
         </div>
       )}
     </div>
@@ -834,13 +935,54 @@ function TagNames({names}) {
   );
 }
 
-function UserAvatar({user, className}) {
-  return user.avatar_url ? (
-    <img src={user.avatar_url} alt={user.username} className={className} />
-  ) : (
-    <div className={className} aria-hidden="true">
-      {getInitials(user.username)}
-    </div>
+function SeenBy({clipId}) {
+  const { session } = useAuthSession();
+  const [anchor, setAnchor] = useState(null);
+  const { data: viewers } = useQuery({
+    queryKey: ["library", "clipViewers", clipId],
+    queryFn: async () => {
+      const { data, error } = await listClipViewers(session, clipId);
+      if (error) {
+        throw new Error(error);
+      }
+      return data;
+    },
+    enabled: Boolean(session),
+    refetchOnMount: "always",
+  });
+
+  if (!viewers?.length) return null;
+
+  return (
+    <>
+      <button type="button" className="clip-seen-by" aria-haspopup="dialog" onClick={(e) => setAnchor(e.currentTarget)}>
+        <span className="clip-tag-stack">
+          {viewers.slice(0, MAX_TAG_AVATARS).map(({ user }) => (
+            <UserAvatar key={user.id} user={user} className="clip-tag-avatar" />
+          ))}
+        </span>
+        Seen by {viewers.length} friend{viewers.length === 1 ? "" : "s"}
+      </button>
+      <Popover
+        open={Boolean(anchor)}
+        anchorEl={anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: "top", horizontal: "left" }}
+        transformOrigin={{ vertical: "bottom", horizontal: "left" }}
+        slotProps={{ paper: { className: "clip-seen-panel", "aria-label": "Seen by", role: "dialog" } }}
+        data-disable-global-hotkeys
+      >
+        <ul className="clip-seen-list">
+          {viewers.map(({ user, views, last_viewed_at }) => (
+            <li key={user.id}>
+              <UserAvatar user={user} className="clip-seen-avatar" />
+              <span className="clip-seen-name">{user.username}</span>
+              <span className="clip-seen-detail">{formatViews(views)} · {formatDate(last_viewed_at)}</span>
+            </li>
+          ))}
+        </ul>
+      </Popover>
+    </>
   );
 }
 
@@ -989,26 +1131,47 @@ function DeleteClipDialog({clip, onClose, onDeleted}) {
   );
 }
 
-function getInitials(name) {
-  return String(name || "?")
-    .split(/[\s@._-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => [...part][0])
-    .join("")
-    .toUpperCase() || "?";
-}
-
 // Legacy Component.
 
-export function VideoPreview({clip, onClose, onPrevClip, onNextClip, onOpenMenu}){
+export function VideoPreview({clip, owner, isFriend, showComments, onToggleComments, onClipChange, onClose, onPrevClip, onNextClip, onOpenMenu, onWatched}){
   const isAzure = Boolean(clip.blob_name);
   const [streamUrl, setStreamUrl] = useState(null);
   const [originalUrl, setOriginalUrl] = useState(null);
   const [gamesSrc, setGamesSrc] = useState(null);
   const { session } = useAuthSession();
+  const userId = session?.user?.id;
+  const playerRef = useRef(null);
+  const [time, setTime] = useState(clip.openAt || 0);
+  const [lockedOpen, setLockedOpen] = useState(false);
 
   const { volume, muted, setVolume, setMuted } = usePlayerPrefs();
+
+  const isShared = clip.visibility !== "private";
+  const commentsOff = clip.comment_access === "off";
+  const hasComments = isAzure && isShared && (!commentsOff || clip.owner_id === userId);
+  const seesComments = hasComments && canSeeComments(clip, userId, isFriend);
+  const commentsOpen = hasComments && (seesComments ? showComments : lockedOpen);
+  const commentsQuery = useClipComments(clip, userId, seesComments && Boolean(userId));
+  const pins = seesComments && !commentsOff
+    ? (commentsQuery.data || []).filter((comment) => comment.at_seconds != null).map((comment) => ({
+        id: comment.id,
+        at: comment.at_seconds,
+        name: comment.user.username || "Someone",
+        text: comment.body,
+        active: isCommentActive(comment, time),
+        avatar: <UserAvatar user={comment.user} className="video-pin-avatar" />,
+        onClick: () => showMoment(comment.at_seconds),
+      }))
+    : [];
+
+  function showMoment(at) {
+    playerRef.current?.pause();
+    playerRef.current?.seek(at);
+  }
+
+  useEffect(() => {
+    if (clip.openAt) playerRef.current?.resumeAt(clip.openAt, false);
+  }, []);
 
   useEffect(() => {
     if (!isAzure || !clip.blob_name || !session?.access_token) return;
@@ -1056,64 +1219,119 @@ export function VideoPreview({clip, onClose, onPrevClip, onNextClip, onOpenMenu}
     }
   }, [gamesSrc]);
 
+  const header = (
+    <div className="video-title-row">
+      <div className="video-title-owner">
+        {owner && <UserAvatar user={owner} className="video-owner-avatar" />}
+        <div className="video-title-text">
+          <h2 className="video-title">{clip.title || "Untitled clip"}</h2>
+          <div className="video-details">
+            {owner?.username && <span className="video-owner-name">{owner.username}</span>}
+            {gamesSrc?.label && (
+              <span className="video-game-name">
+                {gamesSrc.image && <img src={gamesSrc.image} alt="" />}
+                {gamesSrc.label}
+              </span>
+            )}
+            {clip.created_at && <span>{new Date(clip.created_at).toLocaleString()}</span>}
+            <span>{VISIBILITY_LABELS[clip.visibility] || VISIBILITY_LABELS.public}</span>
+          </div>
+        </div>
+      </div>
+      <div className="video-title-actions">
+        {onOpenMenu && (
+          <button
+            type="button"
+            className="video-action-button"
+            aria-label="Clip options"
+            aria-haspopup="menu"
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              onOpenMenu({ x: rect.left, y: rect.bottom + 8 });
+            }}
+          >
+            <MoreVertIcon />
+          </button>
+        )}
+        <button type="button" className="video-action-button danger" aria-label="Close clip" onClick={onClose}>
+          <CloseIcon />
+        </button>
+      </div>
+    </div>
+  );
+
   if (isAzure) {
     return (
       <>
         <div className="library-video-preview-overlay" onClick={onClose} />
-        <div className="library-video-preview">
-          <button type="button" onClick={onClose} className="close-preview-btn">
-            <CloseIcon fontSize={"large"} />
-          </button>
-          <div className="video-player-container">
-            <VideoPlayer
-              className="video-player-shell-fill"
-              src={streamUrl || undefined}
-              originalSrc={originalUrl || undefined}
-              volume={volume}
-              muted={muted}
-              header={
-                <>
-                  {gamesSrc?.image && <img className="video-player-header-image" src={gamesSrc.image} alt="" />}
-                  <div className="video-player-header-text">
-                    <div className="video-player-header-title">{clip.title || "Untitled clip"}</div>
-                    <div className="video-player-header-details">
-                      {[gamesSrc?.label, clip.created_at && new Date(clip.created_at).toLocaleDateString(undefined, { dateStyle: "medium" })].filter(Boolean).join(" · ")}
-                    </div>
-                  </div>
-                </>
-              }
-              showSkipButtons
-              onPrevClip={onPrevClip}
-              onNextClip={onNextClip}
-              onVolumeChange={({ volume: v, muted: m }) => {
-                setVolume(v);
-                setMuted(m);
-              }}
-            />
-          </div>
-          <div className="video-metadata">
-            <div className="video-title-row">
-              <h2 className="video-title">{clip?.title || "No Video Selected"}</h2>
-              {onOpenMenu && (
-                <button
-                  type="button"
-                  className="video-action-button"
-                  aria-label="Clip options"
-                  aria-haspopup="menu"
-                  onClick={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    onOpenMenu({ x: rect.left, y: rect.top - 12, above: true });
+        <div className={`library-video-preview${commentsOpen ? " with-comments" : ""}`}>
+          {header}
+          <div className="video-preview-body">
+            <div className="video-preview-main">
+              <div className="video-player-container">
+                <VideoPlayer
+                  ref={playerRef}
+                  className="video-player-shell-fill"
+                  src={streamUrl || undefined}
+                  originalSrc={originalUrl || undefined}
+                  volume={volume}
+                  muted={muted}
+                  header={
+                    <>
+                      {gamesSrc?.image && <img className="video-player-header-image" src={gamesSrc.image} alt="" />}
+                      <div className="video-player-header-text">
+                        <div className="video-player-header-title">{clip.title || "Untitled clip"}</div>
+                        <div className="video-player-header-details">
+                          {[gamesSrc?.label, clip.created_at && new Date(clip.created_at).toLocaleDateString(undefined, { dateStyle: "medium" })].filter(Boolean).join(" · ")}
+                        </div>
+                      </div>
+                    </>
+                  }
+                  showSkipButtons
+                  onPrevClip={onPrevClip}
+                  onNextClip={onNextClip}
+                  onVolumeChange={({ volume: v, muted: m }) => {
+                    setVolume(v);
+                    setMuted(m);
                   }}
-                >
-                  <MoreVertIcon />
-                </button>
+                  pins={pins}
+                  onTimeUpdate={setTime}
+                  onWatched={onWatched}
+                />
+              </div>
+              {isShared && (
+                <div className="clip-social">
+                  {userId && <ClipReactions clip={clip} userId={userId} onChange={onClipChange} />}
+                  <span className="clip-social-spacer" />
+                  {clip.views != null && (
+                    <span className="video-views">
+                      <VisibilityOutlinedIcon />
+                      {formatViews(clip.views)}
+                    </span>
+                  )}
+                  {clip.visibility === "friends" && clip.owner_id === userId && <SeenBy clipId={clip.id} />}
+                  {hasComments && (
+                    <button type="button" className="clip-comments-toggle" aria-expanded={commentsOpen} onClick={seesComments ? onToggleComments : () => setLockedOpen(!lockedOpen)}>
+                      <ChatBubbleOutlineIcon />
+                      {commentsOpen ? "Hide comments" : "Show comments"}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
-            {gamesSrc && (<div className="video-game-row">
-              <img className="video-game-image" src={gamesSrc.image} alt="game"/>
-              <div className="video-game-label">{gamesSrc.label || "Unknown Game"}</div>
-            </div>)}
-            <div className="video-date">{clip?.created_at ? new Date(clip.created_at).toLocaleString() : "No Date Available"}</div>
+            {commentsOpen && !seesComments && <LockedComments />}
+            {seesComments && (
+              <ClipComments
+                clip={clip}
+                userId={userId}
+                query={commentsQuery}
+                time={time}
+                hidden={!commentsOpen}
+                onChange={onClipChange}
+                onPause={() => playerRef.current?.pause()}
+                onSeek={showMoment}
+              />
+            )}
           </div>
         </div>
       </>
@@ -1126,13 +1344,7 @@ export function VideoPreview({clip, onClose, onPrevClip, onNextClip, onOpenMenu}
     <>
       <div className="library-video-preview-overlay" onClick={onClose} />
       <div className="library-video-preview">
-        <button
-          type="button"
-          onClick={onClose}
-          className="close-preview-btn"
-        >
-          <CloseIcon fontSize={"large"} />
-        </button>
+        {header}
         <div className="video-player-container" >
           <iframe
             className="library-iframe"
@@ -1146,15 +1358,6 @@ export function VideoPreview({clip, onClose, onPrevClip, onNextClip, onOpenMenu}
             referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
           />
-        </div>
-        <div className="video-metadata">
-          <h2 className="video-title">{clip?.title || "No Video Selected"}</h2>
-          {gamesSrc && (<div className="video-game-row">
-            <img className="video-game-image" src={gamesSrc.image} alt="game"/>
-            <div className="video-game-label">{gamesSrc.label || "Unknown Game"}</div>
-          </div>)}
-          {/* <div className="video-tags">Tags: {clip.tags}</div> */}
-          <div className="video-date">{clip?.created_at ? new Date(clip.created_at).toLocaleString() : "No Date Available"}</div>
         </div>
       </div>
     </>

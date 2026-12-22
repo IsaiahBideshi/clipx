@@ -3,6 +3,7 @@ import { getStreamUrl, getClipStreamUrls, getDownloadFileName, getDownloadUrl, s
 import { extractAvatarBlobName } from '../account/azure.js'
 
 const CLIP_PATH = /^\/clip\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/(video|original|thumbnail|download))?$/i
+const REACTION_EMOJI = { fire: '🔥', funny: '😂', wow: '😮', dead: '💀', clap: '👏', love: '❤️' }
 const PLAYER_ASSETS = `
     <link rel="stylesheet" href="/clip-player/player.css" />
     <script type="module" src="/clip-player/player.js"></script>`
@@ -66,7 +67,7 @@ export default async function handler(req, res) {
 async function findPublicClip(clipId) {
   const { data, error } = await supabase
     .from('clips')
-    .select('id, title, blob_name, thumbnail_blob_name, owner_id, created_at')
+    .select('id, title, blob_name, thumbnail_blob_name, owner_id, created_at, views, reaction_counts, comments')
     .eq('id', clipId)
     .eq('visibility', 'public')
     .neq('blob_name', '')
@@ -125,7 +126,7 @@ function renderClip(clip, owner, username, hasStreamCopy) {
   })
 
   return `
-      <div id="clip-player" class="video-player-container" data-src="/clip/${clip.id}/video"${originalSrc}></div>
+      <div id="clip-player" class="video-player-container" data-clip-id="${clip.id}" data-src="/clip/${clip.id}/video"${originalSrc}></div>
       <div class="video-metadata">
         <div class="video-title-row">
           <h1 class="video-title">${escapeHtml(clip.title || 'Untitled clip')}</h1>
@@ -136,8 +137,32 @@ function renderClip(clip, owner, username, hasStreamCopy) {
           <span class="clip-owner-name">${escapeHtml(username)}</span>
           <span>·</span>
           <span>${uploadedAt}</span>
+          <span>·</span>
+          <span>${clip.views.toLocaleString('en-US')} view${clip.views === 1 ? '' : 's'}</span>
         </div>
+        ${renderReactions(clip.reaction_counts)}
+        ${renderInvite(clip, username)}
       </div>`
+}
+
+function renderReactions(counts) {
+  const keys = Object.keys(REACTION_EMOJI).filter((key) => counts[key]).sort((a, b) => counts[b] - counts[a])
+  if (!keys.length) {
+    return ''
+  }
+  const label = keys.map((key) => `${counts[key]} ${key}`).join(', ')
+  const chips = keys.map((key) => `<span>${REACTION_EMOJI[key]} ${counts[key].toLocaleString('en-US')}</span>`).join('')
+  return `<div class="clip-reactions" role="img" aria-label="${label}">${chips}</div>`
+}
+
+function renderInvite(clip, username) {
+  if (!clip.comments) {
+    return ''
+  }
+  return `<div class="clip-invite">
+          <p>${escapeHtml(username)}'s friends are talking about this clip in ClipX.</p>
+          <a class="clip-button" href="/">Get ClipX for Windows</a>
+        </div>`
 }
 
 function renderUnavailable() {

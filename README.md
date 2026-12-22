@@ -31,6 +31,8 @@ If something goes wrong, click **Export logs** in Settings and attach the zip it
 - Save a copy to your PC when you upload. ClipX asks the first time; pick Always or Never in Settings to stop it asking.
 - Add friends and browse their clips in the Library. Search by tag, person or game.
 - Public clips get a share link anyone can watch in their browser, no ClipX needed. Links show a playable preview in Discord.
+- See how many views a clip has, and which friends watched your friends-only clips.
+- React to clips with emojis, and comment on friends' clips. Pin a comment to a moment in the clip, or @mention a friend.
 - Download public clips and your own uploads from the Library or a clip's share page.
 
 You need a ClipX account to upload clips and use the Library.

@@ -52,7 +52,7 @@ The main process is ESM (`"type": "module"`), and so is `api/`.
 ### Auth
 
 - The renderer uses Supabase auth with a custom storage adapter that persists the session through IPC (`window.clipx.authStorage*`), falling back to `localStorage` outside Electron.
-- API functions use `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (service role, never exposed to the renderer). Routes that need a signed-in user authenticate callers with the user's Supabase access token as a Bearer token (`getAuthenticatedUser` in `api-handlers/auth.js`). `/api/keys`, `/api/latest-version`, `/api/users`, `/api/clips?visibility=public` and the `/clip/<id>` share page don't need one.
+- API functions use `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (service role, never exposed to the renderer). Routes that need a signed-in user authenticate callers with the user's Supabase access token as a Bearer token (`getAuthenticatedUser` in `api-handlers/auth.js`). `/api/keys`, `/api/latest-version`, `/api/users`, `/api/clips?visibility=public`, `POST /api/clips/views` and the `/clip/<id>` share page don't need one.
 - Google OAuth uses a PKCE loopback flow on an OS-assigned `127.0.0.1` port (a fixed port can land in a Windows excluded port range and fail with `EACCES`). The app sends its `redirect_uri` to `/api/google/token`, which falls back to port **51723** for builds up to v1.2.5 that don't send one.
 
 ### Local clip index
@@ -255,7 +255,31 @@ Uploads above ~10 Mbps also get a 1080p, ~8 Mbps stream copy stored next to the 
 
 ### Share page
 
-Public clips have a share page at `/clip/<id>` (`api-handlers/clips/share.js`), which plays the clip in any browser. Its player is `VideoPlayer` bundled by `npm.cmd run build:player` into `public/clip-player/`. Vercel has no build step, so that output is committed and has to be rebuilt after changing `VideoPlayer.jsx`, `player.css` or `playerPrefs.js`.
+Public clips have a share page at `/clip/<id>` (`api-handlers/clips/share.js`), which plays the clip in any browser. Its player is `VideoPlayer` bundled by `npm.cmd run build:player` into `public/clip-player/`. Vercel has no build step, so that output is committed and has to be rebuilt after changing `VideoPlayer.jsx`, `player.css`, `playerPrefs.js`, `clipViews.js` or `clipSocial.js`.
+
+### Views
+
+Public and friends-only clips show how many views they have on Library cards, in the preview and on the share page. The counts are in the `clip_views` table (see [SCHEMA.md](../SCHEMA.md#table-clip_views)).
+
+- A view is 3 seconds of playback, or half the clip if that's shorter. `VideoPlayer` adds up the video's `played` ranges (`hasWatched` in `src/lib/clipViews.js`), so seeking and pausing don't count, and calls `onWatched` once each time the clip is opened. Replaying it without closing it never counts again. Requests for the video itself aren't counted, because thumbnails, link previews and page refreshes make them too.
+- `onWatched` sends `POST /api/clips/views` with the clip's ID. The app sends the user's access token. The share page has no sign-in, so it sends a random ID it keeps in `localStorage`, and only public clips accept those. The API checks that the viewer can see the clip, ignores the owner, and calls `record_clip_view`, which counts one view per viewer per clip per hour. No IP addresses are stored.
+- Someone can fake share page views by clearing their browser's storage, and an owner who opens their own share page counts like any other visitor. Clips playing inside Discord aren't counted, because Discord plays the video without the page.
+- When a view counts, the Library adds it to the clip it already loaded instead of fetching the feed again.
+- Owners of friends-only clips also see which friends watched, how many times, and when their last counted view was ("Seen by", `GET /api/clips/views?clipId=…`). Only current friends are listed, so people who watched while the clip was public or before being removed aren't.
+- YouTube clips have no counts, since they play in an embed.
+
+### Reactions and comments
+
+Public and friends-only clips have reactions and comments. Private clips and YouTube clips don't. The app reads and writes them straight in Supabase, where the row policies and `add_clip_comment` decide who can do what (see [SCHEMA.md](../SCHEMA.md#table-clip_reactions)).
+
+- The library feed (`/api/clips?scope=library`) returns each clip's `views`, `reactions`, `reaction_counts` and `comments`. `sort=views`, `reactions` or `comments` puts the highest first; otherwise it's newest first. The Library loads your own reactions for each page of clips separately, like the tags.
+- `VideoPreview` loads the open clip's reactions and comments again each time it opens or the window gets focus, and when a notification arrives. `ClipReactions` and `ClipComments` report the totals back through `onClipChange`, so the card always matches the preview. Supabase returns at most 1000 rows per request, so `fetchAllRows` asks again until it has them all.
+- Reactions show right away and save in the background, one after the other, so tapping an emoji twice quickly can't end up the wrong way around. Loading a clip's reactions waits for its unfinished saves, and they're loaded again after the last one, so a refresh can't bring back old ones and a failed save is undone.
+- Hiding the comments keeps the panel mounted, so a half-written comment is still there when it's shown again.
+- Focusing the comment box pauses the clip, so the comment can be pinned to the moment on screen (off unless you tick it). Pinned comments show as avatars above the seek bar (`pins` in `VideoPlayer`); `spreadPins` in `src/lib/clipSocial.js` moves apart the ones that would cover each other.
+- Mentions are saved as user IDs next to the text. `splitMentions` finds the names in the text, both when posting and when showing a comment, so a mention loses its highlight if that person changes their name.
+- Anyone signed in who can see a clip can react to it. Only the owner and their friends can comment, and the owner can limit that to friends tagged in the clip or turn comments off. Only people who can comment can read the comments or be mentioned in one. The database enforces it (`can_comment`), and `canSeeComments` in `src/lib/clipSocial.js` mirrors it in the app: everyone else gets a closed comments panel that says they aren't permitted, or none at all when comments are off.
+- The share page shows views and reaction totals. It never shows comments, only that there are some.
 
 ### Downloads
 
@@ -276,20 +300,20 @@ The bell in the navbar (`src/components/NotificationsMenu.jsx`) opens a MUI `Pop
   - Clipping state errors. A clipping `error` state adds one "Clipping stopped" card (or "Clipping couldn't start" when it wasn't recording yet). When clipping is ready again, a stop turns into "Clipping restarted" and a start failure is removed (`applyClippingState` in `src/lib/notificationItems.js`).
   - Failed hotkey saves. `notify` in `obsService.js` sends each failed overlay toast to every window as `clipping:problem` too, so it stays in the popup after the toast is gone. A card replaces the one with the same title.
   - A low clips drive. `checkClipsDrive` reads the clips folder's free space with `fs.statfs` when clipping starts and after each hotkey save. Under 5 GB, it sends one `clipping:problem` warning, and sends another only after the drive has gone back over 5 GB and dropped under again.
-- Rows from the `notifications` table. Only database functions write them (types and the trigger are in [SCHEMA.md](../SCHEMA.md#table-notifications)). Friend notifications come from the `notify_friendship_change` trigger, so they're created however the friendship changes (Profile page, the popup, another device). Clip notifications (`clip_tag`, `friend_clip`) are written inside `create_clip_with_tags` and `update_clip_with_tags`, which compare the clip's visibility and tags before and after a save. A trigger on `clip_tags` can't do it, because every save deletes and reinserts the tags.
+- Rows from the `notifications` table. Only database functions write them (types and the trigger are in [SCHEMA.md](../SCHEMA.md#table-notifications)). Friend notifications come from the `notify_friendship_change` trigger, so they're created however the friendship changes (Profile page, the popup, another device). Reactions, comments and mentions (`clip_reaction`, `clip_comment`, `clip_mention`) come from the `notify_clip_reaction` trigger and `add_clip_comment`. The other clip notifications (`clip_tag`, `friend_clip`) are written inside `create_clip_with_tags` and `update_clip_with_tags`, which compare the clip's visibility and tags before and after a save. A trigger on `clip_tags` can't do it, because every save deletes and reinserts the tags.
 
 How the list stays current:
 
 - `useNotifications` (`src/lib/notifications.js`) loads the newest 50 rows and listens to Realtime `INSERT` and `UPDATE` events on the user's rows. Realtime sends deletes without applying RLS, so it doesn't listen for them. It refetches when the window gets focus and whenever the channel (re)subscribes instead. Friend events (and every (re)subscribe) also refresh the cached friend lists (`refreshFriendQueries` in `src/lib/friendsApi.js`), so Profile and the Library's people filter match the popup instead of offering "Add Friend" to someone whose request is already waiting.
 - Accepting a request changes the accepter's `friend_request` row into `friend_accepted` in the database, so the card turns into "You are now friends with …" whether the request was accepted on the Profile page or in the popup. `src/lib/friendsApi.js` holds the accept and decline calls both use.
-- `clip_tag` and `friend_clip` rows from the same person are shown as one card ("Alex uploaded 4 clips", `groupNotifications`). The card has the newest row's time, links to the Library feed instead of one clip, and dismissing it deletes every row in it. The badge counts cards, not rows.
+- `clip_tag` and `friend_clip` rows from the same person are shown as one card ("Alex uploaded 4 clips", `groupNotifications`). The card has the newest row's time, links to the Library feed instead of one clip, and dismissing it deletes every row in it. The badge counts cards, not rows. Reactions to the same clip are one card too ("Maya and 3 others reacted to Ace on Haven"). Comments and mentions each get their own.
 - Types the app doesn't know are skipped (`getNotificationContent` in `src/lib/notificationItems.js` returns `null`), so older versions ignore types added later. That's why `type` has no check constraint.
 
 Seen and dismissed:
 
 - The badge counts rows newer than the newest `created_at` the user had when they last opened or closed the popup (server time, so the PC's clock doesn't matter), saved per user as `clipx:notificationsSeenAt:<userId>` in auth storage. Finished saves and uploads count until the popup is opened.
-- Dismissing deletes the row. Clicking a card that links somewhere (its second line names where, e.g. "View in Profile") opens it and dismisses it. Pending friend requests have Accept and Decline instead of a dismiss button and stay until answered; "Clear all" leaves them too.
-- Clip cards link to `#/library?clip=<id>`. The Library removes the parameter, loads that one clip through the library feed's `clipId` filter (`/api/clips?scope=library&clipId=…`, which keeps the feed's visibility rules) and opens it in the preview. A clip the user can no longer see just doesn't open.
+- Dismissing deletes the row. Clicking a card that links somewhere (its second line names where, e.g. "View in Profile", or shows the reactions or comment) opens it and dismisses it. Pending friend requests have Accept and Decline instead of a dismiss button and stay until answered; "Clear all" leaves them too.
+- Clip cards link to `#/library?clip=<id>`. The Library removes the parameter, loads that one clip through the library feed's `clipId` filter (`/api/clips?scope=library&clipId=…`, which keeps the feed's visibility rules) and opens it in the preview. A clip the user can no longer see just doesn't open. Comment and mention cards add `&comment=<id>` to scroll to the comment, and `&t=<seconds>` to start the clip at its moment.
 
 ## CI
 

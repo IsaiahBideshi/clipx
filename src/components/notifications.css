@@ -158,6 +158,27 @@ button.notification-main:focus-visible {
   letter-spacing: 0;
 }
 
+.notification-person {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.notification-badge {
+  position: absolute;
+  right: -8px;
+  bottom: -6px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border: 2px solid #171a23;
+  border-radius: 50%;
+  background: #2a2e38;
+  font-size: 10px;
+  line-height: 1;
+}
+
 .notification-status {
   display: grid;
   place-items: center;
@@ -213,6 +234,21 @@ button.notification-main:focus-visible {
   font-size: 12px;
   line-height: 14px;
   color: rgba(255, 255, 255, 0.62);
+}
+
+.notification-excerpt {
+  display: flex;
+  gap: 5px;
+}
+
+.notification-excerpt span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.notification-excerpt span:last-child {
+  flex: none;
 }
 
 .notification-detail.failed {
