@@ -14,6 +14,19 @@ export async function areFriends(userId1, userId2) {
   return Boolean(data?.length)
 }
 
+export async function getFriendIds(userId) {
+  const { data, error } = await supabase
+    .from('friendships')
+    .select('user_id, friend_id')
+    .eq('status', 'accepted')
+    .or(`user_id.eq.${userId},friend_id.eq.${userId}`)
+
+  if (error) {
+    throw new Error(`Failed to list friends: ${error.message}`)
+  }
+  return Array.from(new Set(data.map((row) => (row.user_id === userId ? row.friend_id : row.user_id))))
+}
+
 export default async function handler(req, res) {
   const allowedOrigin = process.env.CORS_ORIGIN || '*'
   res.setHeader('Access-Control-Allow-Origin', allowedOrigin)

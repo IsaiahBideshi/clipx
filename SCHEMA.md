@@ -1,3 +1,5 @@
+New tables and functions are also in [`supabase/migrations`](supabase/migrations). Run a new file in the Supabase SQL editor before merging the code that needs it. Running a file again is safe.
+
 ## Table `users`
 
 ### Columns
@@ -35,6 +37,16 @@ alter table public.clips add constraint clips_blobs_in_owner_folder check (
 | `created_at` | `timestamptz` |  Nullable |
 | `game_id` | `int8` |  Nullable |
 | `blob_name` | `text` |  Nullable |
+| `comment_access` | `text` | Who can comment: `friends` (default), `tagged` or `off` |
+
+The owner sets `comment_access` directly, so clients can update that column:
+
+```sql
+alter table public.clips add column comment_access text not null default 'friends'
+  check (comment_access in ('friends', 'tagged', 'off'));
+
+grant update (comment_access) on table public.clips to authenticated;
+```
 
 ## Table `clip_tags`
 
@@ -48,6 +60,127 @@ Each row tags either a ClipX account (`user_id`) or custom text (`label`), never
 | `clip_id` | `uuid` |  |
 | `user_id` | `uuid` |  Nullable |
 | `label` | `text` |  Nullable |
+
+## Table `clip_views`
+
+Who watched each clip: one row per viewer per clip. The viewer is either a ClipX account (`viewer_id`) or a browser on the share page (`anon_id`, a random ID the page keeps in `localStorage`), never both. Only the API reads and writes it, with the service role, so there are no client policies. Rows are deleted with their clip or viewer.
+
+```sql
+create table public.clip_views (
+  clip_id uuid not null references public.clips (id) on delete cascade,
+  viewer_id uuid references public.users (id) on delete cascade,
+  anon_id uuid,
+  views integer not null default 1,
+  last_viewed_at timestamptz not null default now(),
+  check (num_nonnulls(viewer_id, anon_id) = 1),
+  unique nulls not distinct (clip_id, viewer_id, anon_id)
+);
+
+alter table public.clip_views enable row level security;
+revoke all on table public.clip_views from anon, authenticated;
+grant select, insert, update on table public.clip_views to service_role;
+```
+
+### Columns
+
+| Name | Type | Constraints |
+|------|------|-------------|
+| `clip_id` | `uuid` | References `clips` (cascade) |
+| `viewer_id` | `uuid` | Nullable, references `users` (cascade) |
+| `anon_id` | `uuid` | Nullable |
+| `views` | `int4` | How many of this viewer's views counted |
+| `last_viewed_at` | `timestamptz` | When their last counted view was |
+
+## Table `clip_reactions`
+
+One row per person, clip and emoji, so someone can leave several different emojis on a clip but not the same one twice. `emoji` is a key; the emoji shown for it is in `REACTIONS` in `src/lib/clipSocial.js` and `REACTION_EMOJI` in `api-handlers/clips/share.js`. Anyone signed in who can see a public or friends-only clip can react to it. Rows are deleted with their clip or user, and a trigger tells the clip's owner (`notify_clip_reaction`).
+
+```sql
+create table public.clip_reactions (
+  id uuid primary key default gen_random_uuid(),
+  clip_id uuid not null references public.clips (id) on delete cascade,
+  user_id uuid not null references public.users (id) on delete cascade,
+  emoji text not null check (emoji in ('fire', 'funny', 'wow', 'dead', 'clap', 'love')),
+  created_at timestamptz not null default now(),
+  unique (clip_id, user_id, emoji)
+);
+
+alter table public.clip_reactions enable row level security;
+revoke all on table public.clip_reactions from anon, authenticated;
+grant select, delete, insert (clip_id, user_id, emoji) on table public.clip_reactions to authenticated;
+grant select on table public.clip_reactions to service_role;
+
+create policy "Users can view reactions on clips they can see" on public.clip_reactions
+  for select to authenticated
+  using (exists (select 1 from public.clips c where c.id = clip_reactions.clip_id));
+
+create policy "Users can react to shared clips they can see" on public.clip_reactions
+  for insert to authenticated
+  with check (
+    auth.uid() = user_id
+    and exists (select 1 from public.clips c where c.id = clip_reactions.clip_id and c.visibility in ('public', 'friends'))
+  );
+
+create policy "Users can remove their own reactions" on public.clip_reactions
+  for delete to authenticated
+  using (auth.uid() = user_id);
+```
+
+### Columns
+
+| Name | Type | Constraints |
+|------|------|-------------|
+| `id` | `uuid` | Primary |
+| `clip_id` | `uuid` | References `clips` (cascade), unique with `user_id` and `emoji` |
+| `user_id` | `uuid` | References `users` (cascade) |
+| `emoji` | `text` | `fire`, `funny`, `wow`, `dead`, `clap` or `love` |
+| `created_at` | `timestamptz` |  |
+
+## Table `clip_comments`
+
+Rows are only inserted by `add_clip_comment`, which checks who can comment, so there is no client INSERT policy. Only people who can comment on the clip can read them. The owner always can, even with comments off. Authors can delete their own comments while they can read them, and owners can delete any comment on their clips. Rows are deleted with their clip or author.
+
+```sql
+create table public.clip_comments (
+  id uuid primary key default gen_random_uuid(),
+  clip_id uuid not null references public.clips (id) on delete cascade,
+  user_id uuid not null references public.users (id) on delete cascade,
+  body text not null check (char_length(btrim(body)) between 1 and 300),
+  at_seconds numeric(7, 2) check (at_seconds between 0 and 86400),
+  mentions uuid[] not null default '{}',
+  created_at timestamptz not null default now()
+);
+
+create index clip_comments_clip_id_idx on public.clip_comments (clip_id, created_at);
+
+alter table public.clip_comments enable row level security;
+revoke all on table public.clip_comments from anon, authenticated;
+grant select, delete on table public.clip_comments to authenticated;
+grant select on table public.clip_comments to service_role;
+
+create policy "Users can view comments on clips they can comment on" on public.clip_comments
+  for select to authenticated
+  using (public.can_view_comments(clip_id));
+
+create policy "Authors and clip owners can delete comments" on public.clip_comments
+  for delete to authenticated
+  using (
+    auth.uid() = user_id
+    or exists (select 1 from public.clips c where c.id = clip_comments.clip_id and c.owner_id = auth.uid())
+  );
+```
+
+### Columns
+
+| Name | Type | Constraints |
+|------|------|-------------|
+| `id` | `uuid` | Primary |
+| `clip_id` | `uuid` | References `clips` (cascade) |
+| `user_id` | `uuid` | The author, references `users` (cascade) |
+| `body` | `text` | 1 to 300 characters |
+| `at_seconds` | `numeric` | Nullable. The moment in the clip it's pinned to. |
+| `mentions` | `uuid[]` | Users mentioned in `body` who could see the clip |
+| `created_at` | `timestamptz` |  |
 
 ## Table `friendships`
 
@@ -65,7 +198,7 @@ There's at most one row per pair of users, in either direction (unique index `fr
 
 ## Table `notifications`
 
-What the navbar's notifications popup lists. Rows are only inserted and changed by database functions (`notify_friendship_change`, `create_clip_with_tags`, `update_clip_with_tags`), so clients can only read and delete their own. `type` has no check constraint: adding a type is a change to the functions that write it, and the app skips types it doesn't know, so older versions ignore new ones.
+What the navbar's notifications popup lists. Rows are only inserted and changed by database functions (`notify_friendship_change`, `create_clip_with_tags`, `update_clip_with_tags`, `notify_clip_reaction`, `add_clip_comment`), so clients can only read and delete their own. `type` has no check constraint: adding a type is a change to the functions that write it, and the app skips types it doesn't know, so older versions ignore new ones.
 
 | `type` | Sent to | `actor_id` | Shown as |
 |--------|---------|------------|----------|
@@ -74,8 +207,11 @@ What the navbar's notifications popup lists. Rows are only inserted and changed 
 | `friend_removed` | The person who was removed | The person who removed them | "Alex removed you as a friend" |
 | `clip_tag` | Each user tagged in a clip that isn't private (when it's uploaded, when they're added to it, or when it stops being private) | The clip's owner | "Alex tagged you in Clutch", opens the clip |
 | `friend_clip` | The owner's other friends, when a clip that isn't private is uploaded or stops being private | The clip's owner | "Alex uploaded Clutch", opens the clip |
+| `clip_reaction` | The clip's owner, for each reaction someone else leaves | The person who reacted | "Alex and 2 others reacted to Clutch", opens the clip |
+| `clip_comment` | The clip's owner, unless the comment mentions them | The author | "Alex commented on Clutch", opens the clip at the comment |
+| `clip_mention` | Everyone mentioned in a comment | The author | "Alex mentioned you on Clutch", opens the clip at the comment |
 
-The `clip_tag` and `friend_clip` rows have a `clip_id` and are deleted with their clip, when the clip is made private, when a friends-only clip's owner and the recipient stop being friends, and (for `clip_tag`) when that user is untagged. A user tagged after the upload gets a `clip_tag` that replaces their `friend_clip`.
+The `clip_…` and `friend_clip` rows have a `clip_id` and are deleted with their clip, when the clip is made private, when a friends-only clip's owner and the recipient stop being friends, and (for `clip_tag`) when that user is untagged. `clip_reaction` rows are also deleted with their reaction, and `clip_comment` and `clip_mention` rows with their comment. A user tagged after the upload gets a `clip_tag` that replaces their `friend_clip`.
 
 ### Columns
 
@@ -87,8 +223,18 @@ The `clip_tag` and `friend_clip` rows have a `clip_id` and are deleted with thei
 | `clip_id` | `uuid` | Nullable, references `clips` (cascade) |
 | `type` | `text` |  |
 | `created_at` | `timestamptz` |  |
+| `reaction_id` | `uuid` | Nullable, references `clip_reactions` (cascade) |
+| `comment_id` | `uuid` | Nullable, references `clip_comments` (cascade) |
+
+```sql
+alter table public.notifications
+  add column reaction_id uuid references public.clip_reactions (id) on delete cascade,
+  add column comment_id uuid references public.clip_comments (id) on delete cascade;
+```
 
 ## RLS Policies
+
+The policies of `clip_views`, `clip_reactions` and `clip_comments` are in their sections above.
 
 ### `users`
 
@@ -344,6 +490,279 @@ end;
 $$;
 
 revoke execute on function public.notify_clip_shared(uuid, uuid, uuid[]) from public, anon, authenticated;
+```
+
+### `record_clip_view`
+
+Called by `/api/clips/views` after it checks that the viewer can see the clip and isn't its owner. Counts at most one view per viewer per clip per hour, and returns whether this one counted. Clients can't call it.
+
+```sql
+create or replace function public.record_clip_view(viewed_clip_id uuid, viewer uuid, anon uuid)
+returns boolean
+language plpgsql
+set search_path = ''
+as $$
+begin
+  insert into public.clip_views as v (clip_id, viewer_id, anon_id)
+  values (viewed_clip_id, viewer, anon)
+  on conflict (clip_id, viewer_id, anon_id) do update
+  set views = v.views + 1, last_viewed_at = now()
+  where v.last_viewed_at <= now() - interval '1 hour';
+
+  return found;
+end;
+$$;
+
+revoke execute on function public.record_clip_view(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.record_clip_view(uuid, uuid, uuid) to service_role;
+```
+
+### `views`
+
+A clip's total views, as a [computed field](https://docs.postgrest.org/en/stable/references/api/computed_fields.html) on `clips`: the API selects it by name (`select('*, views')`), since `*` doesn't include it. Clients can't read it.
+
+```sql
+create or replace function public.views(clip public.clips)
+returns bigint
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(sum(v.views), 0) from public.clip_views v where v.clip_id = clip.id;
+$$;
+
+revoke execute on function public.views(public.clips) from public, anon, authenticated;
+grant execute on function public.views(public.clips) to service_role;
+```
+
+### `reactions`, `reaction_counts` and `comments`
+
+[Computed fields](https://docs.postgrest.org/en/stable/references/api/computed_fields.html) on `clips`, like `views`: the clip's number of reactions, its number of reactions per emoji (`{"fire": 3, "dead": 1}`), and its number of comments (0 while comments are off). The library feed also sorts by `views`, `reactions` and `comments`. Only the service role can call them.
+
+```sql
+create or replace function public.reactions(clip public.clips)
+returns bigint
+language sql
+stable
+set search_path = ''
+as $$
+  select count(*) from public.clip_reactions r where r.clip_id = clip.id;
+$$;
+
+create or replace function public.reaction_counts(clip public.clips)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(jsonb_object_agg(r.emoji, r.total), '{}')
+  from (
+    select emoji, count(*) as total from public.clip_reactions
+    where clip_id = clip.id
+    group by emoji
+  ) r;
+$$;
+
+create or replace function public.comments(clip public.clips)
+returns bigint
+language sql
+stable
+set search_path = ''
+as $$
+  select count(*) from public.clip_comments m where m.clip_id = clip.id and clip.comment_access <> 'off';
+$$;
+
+revoke execute on function public.reactions(public.clips), public.reaction_counts(public.clips), public.comments(public.clips)
+  from public, anon, authenticated;
+grant execute on function public.reactions(public.clips), public.reaction_counts(public.clips), public.comments(public.clips)
+  to service_role;
+```
+
+### `are_friends`
+
+Whether two users are accepted friends. Used by the functions below; clients can't call it.
+
+```sql
+create or replace function public.are_friends(first_user uuid, second_user uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.friendships f
+    where f.status = 'accepted'
+      and ((f.user_id = first_user and f.friend_id = second_user)
+        or (f.user_id = second_user and f.friend_id = first_user))
+  );
+$$;
+
+revoke execute on function public.are_friends(uuid, uuid) from public, anon, authenticated;
+```
+
+### `can_comment`
+
+Whether a user can comment on a clip: its owner and their friends, only friends tagged in the clip when `comment_access` is `tagged`, and nobody when it is `off` or the clip is private. Used by the functions below; clients can't call it, because it would tell them who is friends with whom.
+
+```sql
+create or replace function public.can_comment(target_clip_id uuid, commenter uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.clips c
+    where c.id = target_clip_id
+      and c.visibility in ('public', 'friends')
+      and c.comment_access <> 'off'
+      and (
+        c.owner_id = commenter
+        or (public.are_friends(commenter, c.owner_id) and (c.comment_access = 'friends' or exists (
+          select 1 from public.clip_tags t where t.clip_id = c.id and t.user_id = commenter
+        )))
+      )
+  );
+$$;
+
+revoke execute on function public.can_comment(uuid, uuid) from public, anon, authenticated;
+```
+
+### `can_view_comments`
+
+Whether the caller can read a clip's comments: anyone who can comment on it, and its owner. Used by the SELECT policy on `clip_comments`.
+
+```sql
+create or replace function public.can_view_comments(target_clip_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select public.can_comment(target_clip_id, auth.uid())
+    or exists (select 1 from public.clips c where c.id = target_clip_id and c.owner_id = auth.uid());
+$$;
+
+revoke execute on function public.can_view_comments(uuid) from public, anon;
+grant execute on function public.can_view_comments(uuid) to authenticated;
+```
+
+### `notify_clip_reaction`
+
+Trigger on `clip_reactions` (after insert, for each row) that sends the clip's owner a `clip_reaction`, unless they reacted to their own clip.
+
+```sql
+create or replace function public.notify_clip_reaction()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.notifications (user_id, actor_id, type, clip_id, reaction_id)
+  select c.owner_id, new.user_id, 'clip_reaction', new.clip_id, new.id
+  from public.clips c
+  where c.id = new.clip_id and c.owner_id <> new.user_id;
+
+  return null;
+end;
+$$;
+
+create trigger notify_clip_reaction
+after insert on public.clip_reactions
+for each row execute function public.notify_clip_reaction();
+```
+
+### `list_mentionable_users`
+
+Called by the comment box (`supabase.rpc`). Lists who the caller can mention on a clip: its owner, the people tagged in it, everyone who commented on it and the caller's friends, without anyone who can't comment on the clip, since they can't read its comments either. It's empty for callers who can't comment on it.
+
+```sql
+create or replace function public.list_mentionable_users(target_clip_id uuid)
+returns table (id uuid, username text, avatar_url text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with candidates as (
+    select c.owner_id as user_id from public.clips c where c.id = target_clip_id
+    union
+    select t.user_id from public.clip_tags t where t.clip_id = target_clip_id
+    union
+    select m.user_id from public.clip_comments m where m.clip_id = target_clip_id
+    union
+    select case when f.user_id = auth.uid() then f.friend_id else f.user_id end
+    from public.friendships f
+    where f.status = 'accepted' and auth.uid() in (f.user_id, f.friend_id)
+  )
+  select u.id, u.username, u.avatar_url
+  from candidates
+  join public.users u on u.id = candidates.user_id
+  where u.id <> auth.uid()
+    and u.username is not null
+    and public.can_comment(target_clip_id, auth.uid())
+    and public.can_comment(target_clip_id, u.id)
+  order by u.username;
+$$;
+
+revoke execute on function public.list_mentionable_users(uuid) from public, anon;
+grant execute on function public.list_mentionable_users(uuid) to authenticated;
+```
+
+### `add_clip_comment`
+
+Called by the comment box (`supabase.rpc`). Adds a comment by the caller and its notifications in one transaction, and returns the comment's ID. `can_comment` decides who can. Mentions of people `list_mentionable_users` doesn't return are dropped.
+
+```sql
+create or replace function public.add_clip_comment(target_clip_id uuid, body text, at_seconds numeric, mentions uuid[])
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  caller_id uuid := auth.uid();
+  clip_owner_id uuid;
+  mentioned_ids uuid[];
+  new_comment_id uuid;
+begin
+  if caller_id is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  if not public.can_comment(target_clip_id, caller_id) then
+    raise exception 'You aren''t permitted to comment on this clip';
+  end if;
+
+  select c.owner_id into clip_owner_id from public.clips c where c.id = target_clip_id;
+
+  select coalesce(array_agg(u.id), '{}') into mentioned_ids
+  from public.list_mentionable_users(target_clip_id) u
+  where u.id = any(add_clip_comment.mentions);
+
+  insert into public.clip_comments (clip_id, user_id, body, at_seconds, mentions)
+  values (target_clip_id, caller_id, btrim(add_clip_comment.body), add_clip_comment.at_seconds, mentioned_ids)
+  returning id into new_comment_id;
+
+  insert into public.notifications (user_id, actor_id, type, clip_id, comment_id)
+  select m.user_id, caller_id, 'clip_mention', target_clip_id, new_comment_id
+  from unnest(mentioned_ids) as m(user_id);
+
+  if clip_owner_id <> caller_id and not (clip_owner_id = any(mentioned_ids)) then
+    insert into public.notifications (user_id, actor_id, type, clip_id, comment_id)
+    values (clip_owner_id, caller_id, 'clip_comment', target_clip_id, new_comment_id);
+  end if;
+
+  return new_comment_id;
+end;
+$$;
+
+revoke execute on function public.add_clip_comment(uuid, text, numeric, uuid[]) from public, anon;
+grant execute on function public.add_clip_comment(uuid, text, numeric, uuid[]) to authenticated;
 ```
 
 ### `notify_friendship_change`

@@ -99,7 +99,7 @@ async function findClipByBlob(blobName) {
   return null
 }
 
-async function canViewClip(clip, user) {
+export async function canViewClip(clip, user) {
   if (clip.visibility === 'public') {
     return true
   }

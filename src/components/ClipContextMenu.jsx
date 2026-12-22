@@ -37,7 +37,7 @@ export default function ClipContextMenu({ position, onClose, onOpen, onOpenInExp
       }}
       anchorReference="anchorPosition"
       anchorPosition={{ top: position.y, left: position.x }}
-      transformOrigin={{ vertical: position.above ? "bottom" : "top", horizontal: "left" }}
+      transformOrigin={{ vertical: "top", horizontal: "left" }}
       data-disable-global-hotkeys
     >
       {onOpen && (

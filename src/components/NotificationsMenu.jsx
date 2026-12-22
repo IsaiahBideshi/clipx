@@ -120,17 +120,27 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
           {...(content.link ? { type: "button", onClick: () => handleOpenNotification(item, content) } : {})}
           className="notification-main"
         >
-          <span className="account-avatar notification-avatar" aria-hidden="true">
-            {item.actor?.avatar_url ? <img src={item.actor.avatar_url} alt="" /> : getAccountInitials(item.actor)}
+          <span className="notification-person" aria-hidden="true">
+            <span className="account-avatar notification-avatar">
+              {item.actor?.avatar_url ? <img src={item.actor.avatar_url} alt="" /> : getAccountInitials(item.actor)}
+            </span>
+            {content.badge && <span className="notification-badge">{content.badge}</span>}
           </span>
           <span className="notification-body">
             <span className="notification-text">
               {content.before}<strong>{content.name}</strong>{content.after}{content.title && <strong>{content.title}</strong>}
             </span>
-            <span className="notification-detail">
-              {content.linkLabel && <span className="notification-link-label">{content.linkLabel} · </span>}
-              {formatDate(item.created_at)}
-            </span>
+            {content.detail ? (
+              <span className="notification-detail notification-excerpt" title={content.detail}>
+                <span>{content.detail}</span>
+                <span>· {formatDate(item.created_at)}</span>
+              </span>
+            ) : (
+              <span className="notification-detail">
+                {content.linkLabel && <span className="notification-link-label">{content.linkLabel} · </span>}
+                {formatDate(item.created_at)}
+              </span>
+            )}
           </span>
         </Main>
         <div className="notification-actions">

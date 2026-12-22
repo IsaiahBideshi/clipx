@@ -1,0 +1,480 @@
+.clip-social {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.clip-social-spacer {
+  flex: 1;
+}
+
+.clip-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.clip-reaction,
+.clip-reaction-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  border-radius: 999px;
+  color: #f7f8ff;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 180ms ease, color 180ms ease;
+}
+
+.clip-reaction {
+  padding: 0 13px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.clip-reaction.mine {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.2);
+  color: #cfe6ff;
+}
+
+.clip-reaction-emoji {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.clip-reaction-add {
+  width: 46px;
+  padding: 0;
+  border: 1px dashed rgba(255, 255, 255, 0.36);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.clip-reaction-add svg {
+  font-size: 20px;
+}
+
+.clip-reaction:hover,
+.clip-reaction-add:hover {
+  border-color: var(--accent);
+}
+
+.clip-reaction-add:hover {
+  color: var(--accent);
+}
+
+.clip-reaction:disabled,
+.clip-reaction-add:disabled {
+  cursor: default;
+}
+
+.clip-reaction-picker.MuiPaper-root {
+  display: flex;
+  gap: 2px;
+  margin-top: -8px;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: #1a1d27;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.5);
+}
+
+.clip-reaction-picker button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 24px;
+  line-height: 44px;
+  cursor: pointer;
+  transition: transform 150ms ease;
+}
+
+.clip-reaction-picker button:hover {
+  transform: scale(1.18);
+}
+
+.clip-reaction-picker button.mine {
+  background: rgba(var(--accent-rgb), 0.24);
+}
+
+.clip-comments-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clip-comments-toggle:hover {
+  border-color: rgba(var(--accent-rgb), 0.6);
+  background: rgba(var(--accent-rgb), 0.16);
+}
+
+.clip-comments-toggle svg {
+  font-size: 17px;
+}
+
+.clip-social-error {
+  margin: 0;
+  color: #f87171;
+  font-size: 13px;
+}
+
+.clip-comments {
+  position: relative;
+  flex: 1 1 340px;
+  min-height: 440px;
+}
+
+.clip-comments-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: rgba(8, 10, 15, 0.42);
+  color: #f7f8ff;
+}
+
+.clip-comments-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.clip-comments-header h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.clip-comments-header span {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.clip-comments-access {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px 6px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 12.5px;
+}
+
+.clip-comments-access select {
+  height: 30px;
+  padding: 0 4px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #f7f8ff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clip-comments-access option {
+  background: #1a1d27;
+}
+
+.clip-comments-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+
+.clip-comments-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clip-comments-empty {
+  margin: 0;
+  padding: 24px 12px;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 13.5px;
+  text-align: center;
+}
+
+.clip-comments-empty button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clip-comment {
+  display: flex;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  transition: background 250ms ease;
+}
+
+.clip-comment.active {
+  background: rgba(var(--accent-rgb), 0.13);
+}
+
+.clip-comment-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #0f1015;
+  font-size: 10px;
+  font-weight: 700;
+  object-fit: cover;
+}
+
+.clip-comment-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.clip-comment-author {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+
+.clip-comment-author strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clip-comment-owner {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.clip-comment-date {
+  flex: none;
+  color: rgba(255, 255, 255, 0.66);
+  font-size: 12px;
+}
+
+.clip-comment-body {
+  margin: 2px 0 0;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.clip-comment-time {
+  margin-right: 6px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.clip-comment-time:hover {
+  background: rgba(var(--accent-rgb), 0.3);
+}
+
+.clip-comment-mention {
+  color: var(--accent);
+}
+
+.clip-comment-actions {
+  display: flex;
+  gap: 14px;
+  margin-top: 2px;
+}
+
+.clip-comment-actions button {
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: rgba(255, 255, 255, 0.66);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clip-comment-actions button:hover {
+  color: #fff;
+}
+
+.clip-comment-actions button.danger:hover {
+  color: #ef9a9a;
+}
+
+.clip-comments-panel > .clip-social-error {
+  flex: none;
+  padding: 8px 16px;
+}
+
+.clip-comments-form {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.clip-comments-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  resize: none;
+}
+
+.clip-comments-form textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.clip-comments-submit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.clip-comments-submit label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.clip-comments-submit input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.clip-comments-submit button {
+  height: 34px;
+  padding: 0 18px;
+  border: 1px solid rgba(var(--accent-rgb), 0.6);
+  border-radius: 999px;
+  background: rgba(25, 118, 210, 0.5);
+  color: #eef7ff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clip-comments-submit button:disabled {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.62);
+  cursor: default;
+}
+
+.clip-mention-list {
+  position: absolute;
+  right: 12px;
+  bottom: calc(100% - 4px);
+  left: 12px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: #1a1d27;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.5);
+  list-style: none;
+}
+
+.clip-mention-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.clip-mention-list li[aria-selected="true"] {
+  background: rgba(var(--accent-rgb), 0.16);
+}
+
+.clip-mention-list .clip-comment-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 9px;
+}
+
+.clip-mention-list span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

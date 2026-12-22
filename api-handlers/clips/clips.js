@@ -1,8 +1,9 @@
 import { supabase, getAuthenticatedUser } from '../auth.js'
 import { generateSasUrl, deleteBlob, getStreamBlobName, BlobNotFoundError, SUPPORTED_CONTAINERS, CONTAINER_NAME, THUMBS_CONTAINER_NAME } from './azure.js'
-import { areFriends } from '../friendships.js'
+import { areFriends, getFriendIds } from '../friendships.js'
 
 const MAX_UPLOAD_BYTES = 2 * 1024 ** 3
+const TOTAL_SORTS = ['views', 'reactions', 'comments']
 
 export default async function handler(req, res) {
   const allowedOrigin = process.env.CORS_ORIGIN || '*'
@@ -39,23 +40,13 @@ export default async function handler(req, res) {
         const limit = Math.max(1, Math.min(parseInt(req.query.limit) || 50, 100))
         const offset = Math.max(0, parseInt(req.query.offset) || 0)
 
-        const { data: friendRows, error: friendsError } = await supabase
-          .from('friendships')
-          .select('user_id, friend_id')
-          .eq('status', 'accepted')
-          .or(`user_id.eq.${user.id},friend_id.eq.${user.id}`)
-        if (friendsError) {
-          console.error('Error fetching friend ids:', friendsError)
-          return res.status(500).json({ data: null, error: friendsError.message })
+        let friendIds
+        try {
+          friendIds = await getFriendIds(user.id)
+        } catch (err) {
+          console.error('Error fetching friend ids:', err)
+          return res.status(500).json({ data: null, error: err.message })
         }
-
-        const friendIds = Array.from(
-          new Set(
-            (friendRows || []).map((row) =>
-              row.user_id === user.id ? row.friend_id : row.user_id
-            )
-          )
-        )
 
         const visibilityFilter = friendIds.length > 0
           ? `or(visibility.eq.public,owner_id.eq.${user.id},and(visibility.eq.friends,owner_id.in.(${friendIds.join(',')})))`
@@ -63,7 +54,7 @@ export default async function handler(req, res) {
 
         let query = supabase
           .from('clips')
-          .select('*', { count: 'exact' })
+          .select('*, views, reactions, reaction_counts, comments', { count: 'exact' })
           .or(visibilityFilter)
 
         const rawTitle = String(req.query.title || '').trim()
@@ -118,6 +109,10 @@ export default async function handler(req, res) {
             return res.status(200).json({ data: [], error: null, count: 0 })
           }
           query = query.in('id', clipIds)
+        }
+
+        if (TOTAL_SORTS.includes(req.query.sort)) {
+          query = query.order(req.query.sort, { ascending: false })
         }
 
         const { data, error, count } = await query
