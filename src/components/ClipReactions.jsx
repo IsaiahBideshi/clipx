@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Popover from "@mui/material/Popover";
 import AddReactionOutlinedIcon from "@mui/icons-material/AddReactionOutlined";
@@ -7,7 +7,10 @@ import { REACTIONS, countReactions, fetchAllRows, formatReactors } from "../lib/
 import { formatCount } from "../lib/clipViews.js";
 import "./clipsocial.css";
 
-function fetchReactions(clipId) {
+const pendingSaves = new Map();
+
+async function fetchReactions(clipId) {
+  await pendingSaves.get(clipId);
   return fetchAllRows(() => supabase
     .from("clip_reactions")
     .select("emoji, user:users!user_id(id, username)", { count: "exact" })
@@ -21,7 +24,6 @@ export default function ClipReactions({ clip, userId, onChange }) {
   const queryClient = useQueryClient();
   const [anchor, setAnchor] = useState(null);
   const [error, setError] = useState("");
-  const savingRef = useRef(Promise.resolve());
   const { data: rows } = useQuery({
     queryKey,
     queryFn: () => fetchReactions(clip.id),
@@ -46,7 +48,6 @@ export default function ClipReactions({ clip, userId, onChange }) {
     if (saveError) {
       console.error("Failed to save the reaction:", saveError);
       setError("Couldn't save your reaction. Check your connection and try again.");
-      queryClient.invalidateQueries({ queryKey });
     }
   }
 
@@ -60,7 +61,13 @@ export default function ClipReactions({ clip, userId, onChange }) {
     queryClient.setQueryData(queryKey, added
       ? [...current, { emoji, user: { id: userId } }]
       : current.filter((row) => !isMine(row)));
-    savingRef.current = savingRef.current.then(() => save(emoji, added));
+    const saving = Promise.resolve(pendingSaves.get(clip.id)).then(() => save(emoji, added));
+    pendingSaves.set(clip.id, saving);
+    await saving;
+    if (pendingSaves.get(clip.id) === saving) {
+      pendingSaves.delete(clip.id);
+      queryClient.invalidateQueries({ queryKey });
+    }
   }
 
   function getNames(emoji) {

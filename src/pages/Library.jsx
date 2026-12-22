@@ -1320,12 +1320,13 @@ export function VideoPreview({clip, owner, isFriend, showComments, onToggleComme
               )}
             </div>
             {commentsOpen && !seesComments && <LockedComments />}
-            {commentsOpen && seesComments && (
+            {seesComments && (
               <ClipComments
                 clip={clip}
                 userId={userId}
                 query={commentsQuery}
                 time={time}
+                hidden={!commentsOpen}
                 onChange={onClipChange}
                 onPause={() => playerRef.current?.pause()}
                 onSeek={showMoment}

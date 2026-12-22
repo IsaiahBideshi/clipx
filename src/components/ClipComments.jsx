@@ -75,7 +75,7 @@ export function LockedComments() {
   );
 }
 
-export default function ClipComments({ clip, userId, query, time, onChange, onPause, onSeek }) {
+export default function ClipComments({ clip, userId, query, time, hidden, onChange, onPause, onSeek }) {
   const queryClient = useQueryClient();
   const { data: comments, isError, refetch } = query;
   const boxRef = useRef(null);
@@ -200,6 +200,7 @@ export default function ClipComments({ clip, userId, query, time, onChange, onPa
       return;
     }
     queryClient.setQueryData(["clipSocial", "comments", userId, clip.id], (list) => list?.filter((comment) => comment.id !== commentId));
+    refetch();
   }
 
   async function changeAccess(event) {
@@ -261,7 +262,7 @@ export default function ClipComments({ clip, userId, query, time, onChange, onPa
   }
 
   return (
-    <aside className="clip-comments" aria-label="Comments">
+    <aside className="clip-comments" aria-label="Comments" hidden={hidden}>
       <div className="clip-comments-panel">
         <div className="clip-comments-header">
           <h3>Comments</h3>
