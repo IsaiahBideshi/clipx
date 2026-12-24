@@ -1,0 +1,118 @@
+.advanced-editor {
+  position: fixed;
+  top: calc(30px + var(--nav-height));
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 12px 16px 14px;
+  background: linear-gradient(165deg, #191b21 0%, #121419 58%, #0f1015 100%);
+}
+
+.advanced-editor-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 16px;
+}
+
+.advanced-editor-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.05rem;
+  color: #f7f8ff;
+}
+
+.advanced-editor-header .clip-info {
+  flex-shrink: 0;
+  width: auto;
+  margin: 0;
+}
+
+.advanced-editor-history {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.advanced-editor-draft {
+  margin-right: 8px;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.advanced-editor-main {
+  display: flex;
+  flex: 1;
+  gap: 14px;
+  min-height: 0;
+}
+
+.advanced-editor-stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.advanced-editor-stage > .screen-stage {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+}
+
+.advanced-editor-stage > .screen-stage-chips {
+  margin: 10px auto 0;
+}
+
+.advanced-editor-panel {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: clamp(300px, 24vw, 360px);
+  padding: 14px 16px;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: linear-gradient(170deg, #1a1d27 0%, #141720 100%);
+}
+
+.advanced-editor-panel .MuiTabs-root {
+  margin-bottom: 14px;
+}
+
+.advanced-editor-panel .MuiTab-root {
+  text-transform: none;
+}
+
+.advanced-editor-panel .audio-mixer {
+  width: 100%;
+  margin: 0;
+}
+
+.advanced-editor-panel .audio-mixer-track {
+  grid-template-columns: 24px minmax(0, 1fr) auto 56px;
+  gap: 0 10px;
+  padding: 6px 0;
+}
+
+.advanced-editor-panel .audio-mixer-track .MuiSlider-root {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  width: auto;
+  margin: 0 8px;
+}
+
+.advanced-editor > .timeline {
+  flex-shrink: 0;
+  width: 100%;
+  margin: 0;
+}

@@ -1,6 +1,7 @@
 import "./localfiles.css";
 import ClipGrid from "../components/ClipGrid.jsx";
 import ClipEditor from "../components/ClipEditor.jsx";
+import AdvancedEditor from "../components/AdvancedEditor.jsx";
 import ClipContextMenu from "../components/ClipContextMenu.jsx";
 import { FilterPanel, PageHero } from "../components/PageFilters.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -92,6 +93,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
   const [hasMore, setHasMore] = useState(true);
   const [refreshTick, setRefreshTick] = useState(0);
   const [clip, setClip] = useState(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [loadingPage, setLoadingPage] = useState(false);
   const [indexing, setIndexing] = useState(false);
@@ -187,6 +189,9 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
 
   useEffect(() => {
     clipRef.current = clip;
+    if (!clip) {
+      setEditorOpen(false);
+    }
   }, [clip]);
 
   useEffect(() => {
@@ -606,6 +611,10 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
       if (isTextEntryActive(e)) return;
 
       if (e.code === "Escape") {
+        if (editorOpen) {
+          setEditorOpen(false);
+          return;
+        }
         setClip(null);
         setDeleteClipModalOpen(false);
         return;
@@ -614,7 +623,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [editorOpen]);
 
   useEffect(() => {
     if (!deleteClipModalOpen || !clipToDelete?.path) {
@@ -882,7 +891,21 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
 
       {/* {indexing && <p className="local-files-indexing">Indexing clips...</p>} */}
 
-      {clip && rootPath && (
+      {clip && rootPath && editorOpen && (
+        <AdvancedEditor
+          key={clip.reloadKey}
+          clip={clip}
+          authSession={session}
+          onSaveQueueEvent={onSaveQueueEvent}
+          onUploadQueueEvent={onUploadQueueEvent}
+          onClose={() => setEditorOpen(false)}
+          triggerClipIndexRefresh={() => refreshFiles()}
+          uploading={uploadingPaths.includes(clip.path)}
+          saving={savingPaths.includes(clip.path)}
+        />
+      )}
+
+      {clip && rootPath && !editorOpen && (
         <ClipEditor
           key={clip.reloadKey}
           clip={clip}
@@ -897,6 +920,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
           triggerClipIndexRefresh={() => refreshFiles()}
           onViewLinked={(linked) => setClip(clip.collection === "saved" ? { ...linked, savedPath: clip.path } : linked)}
           onRename={openRenameModal}
+          onOpenEditor={() => setEditorOpen(true)}
           uploading={uploadingPaths.includes(clip.path)}
           saving={savingPaths.includes(clip.path)}
         />

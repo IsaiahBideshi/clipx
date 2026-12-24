@@ -1,7 +1,7 @@
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
 
-import { getClipData, renameClip, saveClip, uploadClip, deleteClip, deleteClipGroup, keepClipScreen, deleteClipBlob, extractClipTracks, getCachedClipTracks, ClipServiceError } from "../services/clipService.js";
+import { renameClip, saveClip, uploadClip, deleteClip, deleteClipGroup, keepClipScreen, deleteClipBlob, extractClipTracks, getCachedClipTracks, ClipServiceError } from "../services/clipService.js";
 
 import { createPauseGate, downloadFile } from "../utils/clipDownload.js";
 
@@ -101,10 +101,6 @@ export function registerClipIpcHandlers() {
   ipcMain.handle("cancel-download", (_event, id) => {
     downloads.get(id)?.controller.abort();
     downloads.get(id)?.gate.resume();
-  });
-
-  ipcMain.handle("get-clip-data", async (_event, clipPath) => {
-    return await getClipData(clipPath);
   });
 
   ipcMain.handle("delete-clip", async (_event, clipPath) => {
