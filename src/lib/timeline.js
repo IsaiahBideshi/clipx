@@ -67,6 +67,19 @@ export function placeTrimLabels(startX, endX, labelWidth, width) {
   return { start: spread, end: spread + labelWidth };
 }
 
+export function placeCutLabels(positions, trimLabels, labelWidth) {
+  const placed = [];
+  let previous = trimLabels.start;
+  positions.forEach((x, index) => {
+    const left = x - labelWidth / 2;
+    if (left - previous >= labelWidth && trimLabels.end - left >= labelWidth) {
+      placed.push({ index, left });
+      previous = left;
+    }
+  });
+  return placed;
+}
+
 export function getFrameStep(time, direction, frameRate) {
   const frame = Math.floor(time * frameRate + 0.001);
   return (frame + direction + 0.5) / frameRate;

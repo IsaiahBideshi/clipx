@@ -1,5 +1,4 @@
 import fs from "fs";
-import os from "os";
 import path from "path";
 import { createHash } from "node:crypto";
 import ffmpeg from "fluent-ffmpeg";
@@ -7,13 +6,14 @@ import ffmpegPath from "ffmpeg-static";
 import { app } from "electron";
 import { rename } from "fs/promises";
 
-import { resolveFfmpegPath } from "../utils/ffmpeg.js";
+import { getMediaInfo, resolveFfmpegPath } from "../utils/ffmpeg.js";
 import { renameWithRetry } from "../utils/videoFiles.js";
 import { STREAM_COPY_BITRATE, renderStreamCopy } from "../utils/streamCopy.js";
 import { uploadClipFiles, deleteClipBlobs } from "../utils/clipUpload.js";
 import { getIndexedClipData, setIndexedClipMetadata, markIndexedClipMissing, getWatchedRootForPath, upsertIndexedClip, getCachedThumbnailPath, getClipGroup, forgetClip, moveClipReferences, getClipDraft, saveClipDraft, isIndexedClipNew, getLegacyClipDataPath } from "./clipIndexService.js";
 import { CLIP_MANIFEST_NAME, getManifestFile, keepManifestFile, removeManifestFile, renameManifestFile } from "../utils/clipManifest.js";
-import { renderClipSegment, killOnAbort } from "../utils/clipRender.js";
+import { renderClip, killOnAbort, lowerPriority } from "../utils/clipRender.js";
+import { areValidSections } from "../utils/clipSections.js";
 import { copyScreenAudio } from "../utils/screenAudio.js";
 import { getSupabaseAccessToken } from "../ipc/authStorage.js";
 
@@ -61,14 +61,11 @@ function getScreenSource(clipPath, screen) {
   return { videoPath: file.path, audioPath: clipPath, shift: Number.isFinite(shift) ? shift : 0 };
 }
 
-async function renderClipThumbnail(videoPath, startTime, endTime, outputPath, signal = null) {
-  const clipDuration = endTime - startTime;
-  const thumbTimestamp = clipDuration >= 1 ? startTime + 1 : startTime;
-
+async function renderClipThumbnail(videoPath, duration, outputPath, signal = null) {
   await new Promise((resolve, reject) => {
     killOnAbort(ffmpeg(videoPath), signal)
       .screenshots({
-        timestamps: [String(thumbTimestamp)],
+        timestamps: [duration >= 1 ? "1" : "0"],
         filename: path.basename(outputPath),
         folder: path.dirname(outputPath),
         size: "320x180",
@@ -162,11 +159,12 @@ async function saveClipData(clipDir, clipEntry) {
   setIndexedClipMetadata(clipEntry.path, clipEntry);
 }
 
-export async function saveClip(options) {
+const savingPaths = new Set();
+
+export async function saveClip(options, onProgress = () => {}, signal = null) {
   const clip = options.clip;
   const videoPath = clip.path;
-  const startTime = options.start;
-  const endTime = options.end;
+  const sections = options.sections;
   const clipTitle = options.title || `Untitled Clip ${Date.now()}`;
   const tags = options.tags || [];
   let game = options.game || null;
@@ -177,8 +175,8 @@ export async function saveClip(options) {
   if (!videoPath || typeof videoPath !== "string") {
     throw new TypeError("save-clip: videoPath must be a non-empty string");
   }
-  if (typeof startTime !== "number" || typeof endTime !== "number" || startTime < 0 || endTime <= startTime) {
-    throw new TypeError("save-clip: Invalid startTime or endTime");
+  if (!areValidSections(sections)) {
+    throw new TypeError("save-clip: Invalid sections");
   }
 
   const screen = getScreenSource(videoPath, options.screen);
@@ -191,11 +189,24 @@ export async function saveClip(options) {
     .then(() => true)
     .catch(() => false);
 
-  if (fileExists) {
+  if (fileExists || savingPaths.has(outputPath)) {
     throw new Error(`A clip named "${clipTitle}" already exists`);
   }
 
-  await renderClipSegment(screen?.videoPath || videoPath, startTime, endTime, outputPath, options.mix, screen);
+  const partPath = `${outputPath}.part`;
+  let duration = 0;
+  savingPaths.add(outputPath);
+  try {
+    duration = await renderClip(screen?.videoPath || videoPath, sections, partPath, { getInfo: getMediaInfo, mix: options.mix, screen, signal, onProgress });
+    signal?.throwIfAborted();
+    await renameWithRetry(partPath, outputPath);
+  } catch (error) {
+    await fs.promises.rm(partPath, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 })
+      .catch((cleanupError) => console.error("ClipX: Failed to delete an unfinished save:", cleanupError));
+    throw error;
+  } finally {
+    savingPaths.delete(outputPath);
+  }
 
   const stat = await fs.promises.stat(outputPath);
   if (!stat.size) {
@@ -209,9 +220,9 @@ export async function saveClip(options) {
     originalPath: videoPath,
     size: stat.size,
     modifiedAt: stat.mtimeMs,
-    startTime,
-    endTime,
-    duration: endTime - startTime,
+    startTime: Math.min(...sections.map((section) => section.start)),
+    endTime: Math.max(...sections.map((section) => section.end)),
+    duration,
     tags,
     game: game ? game : null,
   });
@@ -219,14 +230,13 @@ export async function saveClip(options) {
   const root = getWatchedRootForPath(outputPath) || sourceDir;
   await upsertIndexedClip(root, outputPath, { emitChange: true });
 
-  return 200;
+  return { status: 200, path: outputPath, duration };
 }
 
 export async function uploadClip(app, options, onProgress = () => {}, signal = null) {
   const clip = options?.clip;
   const videoPath = clip?.path;
-  const startTime = options?.start;
-  const endTime = options?.end;
+  const sections = options?.sections;
   const clipTitle = options?.title || stripVideoExtension(clip?.name) || `Untitled Clip ${Date.now()}`;
   const tags = options?.tags || [];
   const game = options?.game || null;
@@ -235,8 +245,8 @@ export async function uploadClip(app, options, onProgress = () => {}, signal = n
   if (!videoPath || typeof videoPath !== "string") {
     throw new TypeError("upload-clip: videoPath must be a non-empty string");
   }
-  if (typeof startTime !== "number" || typeof endTime !== "number" || startTime < 0 || endTime <= startTime) {
-    throw new TypeError("upload-clip: Invalid startTime or endTime");
+  if (!areValidSections(sections)) {
+    throw new TypeError("upload-clip: Invalid sections");
   }
 
   const tempDir = path.join(app.getPath("temp"), "clipx", "uploads");
@@ -250,11 +260,24 @@ export async function uploadClip(app, options, onProgress = () => {}, signal = n
   try {
     const startedAt = Date.now();
     const screen = getScreenSource(videoPath, options.screen);
-    await renderClipSegment(screen?.videoPath || videoPath, startTime, endTime, tempPath, options.mix, screen, signal);
+    let encoded = false;
+    const duration = await renderClip(screen?.videoPath || videoPath, sections, tempPath, {
+      getInfo: getMediaInfo,
+      mix: options.mix,
+      screen,
+      signal,
+      onProgress: (percent) => {
+        encoded = true;
+        onProgress(percent, true);
+      },
+    });
+    if (encoded) {
+      onProgress(0);
+    }
 
     const { size } = await fs.promises.stat(tempPath);
-    const needsStreamCopy = (size * 8) / (endTime - startTime) > STREAM_COPY_BITRATE * 1.25;
-    const totalBytes = size + (needsStreamCopy ? (STREAM_COPY_BITRATE * (endTime - startTime)) / 8 : 0);
+    const needsStreamCopy = (size * 8) / duration > STREAM_COPY_BITRATE * 1.25;
+    const totalBytes = size + (needsStreamCopy ? (STREAM_COPY_BITRATE * duration) / 8 : 0);
     let lastPercent = 0;
     const streamRender = needsStreamCopy
       ? renderStreamCopy(tempPath, tempStreamPath, signal).then(() => tempStreamPath, (streamError) => {
@@ -262,7 +285,7 @@ export async function uploadClip(app, options, onProgress = () => {}, signal = n
         return null;
       })
       : Promise.resolve(null);
-    const thumbnailRender = renderClipThumbnail(screen?.videoPath || videoPath, startTime, endTime, tempThumbPath, signal)
+    const thumbnailRender = renderClipThumbnail(tempPath, duration, tempThumbPath, signal)
       .then(() => tempThumbPath, (thumbnailError) => {
         console.error("ClipX: Failed to render thumbnail:", thumbnailError);
         return null;
@@ -394,11 +417,7 @@ async function extractTracks(clipPath, background) {
         command.output(path.join(partDir, `${track.index}.m4a`)).outputOptions(["-map", `0:a:${track.index - 1}`, "-c", "copy"]);
       }
       if (background) {
-        command.on("start", () => {
-          try {
-            os.setPriority(command.ffmpegProc.pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
-          } catch {}
-        });
+        lowerPriority(command);
       }
       command.on("end", resolve).on("error", reject).run();
     });

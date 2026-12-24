@@ -23,6 +23,7 @@ If something goes wrong, click **Export logs** in Settings and attach the zip it
 
 **Edit**
 - Trim clips and save them to your PC.
+- Open the editor to cut parts out of the middle of a clip and move the rest around.
 - Turn each app's audio and your mic up, down or off.
 - Clips of several screens show as one card. Switch between screens in the editor and save or upload any of them.
 

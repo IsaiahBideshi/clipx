@@ -2,19 +2,21 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { IconButton, Slider, Tooltip } from "@mui/material";
 import ZoomInIcon from "@mui/icons-material/ZoomIn";
 import ZoomOutIcon from "@mui/icons-material/ZoomOut";
-import { clamp, formatTimecode, getRulerStep, getRulerTicks, placeTrimLabels, snapTime } from "../lib/timeline.js";
+import { getSectionEnd, getTrimRange, locateTime, placeSection, snapSection } from "../lib/sections.js";
+import { clamp, formatTimecode, getRulerStep, getRulerTicks, placeCutLabels, placeTrimLabels, snapTime } from "../lib/timeline.js";
 import "./editortimeline.css";
 
 const MINIMUM_CLIP_LENGTH = 3;
 const MAX_PIXELS_PER_SECOND = 200;
 const ZOOM_STEP = 1.5;
 const SNAP_PIXELS = 8;
+const DRAG_START_PIXELS = 4;
 const LABEL_WIDTH = 64;
 const SCRUB_END_GAP = 0.01;
 
 function Playhead({ currentTime, getTime, scale, width, scrollRef, dragRef }) {
   const [time, setTime] = useState(currentTime);
-  const lastTimeRef = useRef(currentTime);
+  const lastTimeRef = useRef(time);
 
   useEffect(() => {
     if (!getTime) {
@@ -55,22 +57,33 @@ function Playhead({ currentTime, getTime, scale, width, scrollRef, dragRef }) {
   );
 }
 
-export default function EditorTimeline({ duration, currentTime, inPoint, outPoint, onSeek, onSetIn, onSetOut, getTime }) {
+export default function EditorTimeline({ duration, currentTime, sections, selected = null, onSeek, onTrim, onMove, onSelect, getTime, children }) {
   const scrollRef = useRef(null);
   const contentRef = useRef(null);
   const dragRef = useRef(null);
   const anchorRef = useRef(null);
   const [zoom, setZoom] = useState(1);
   const [view, setView] = useState({ left: 0, width: 0 });
+  const [drag, setDrag] = useState(null);
 
-  const fitScale = duration ? view.width / duration : 0;
+  const start = sections[0].at;
+  const end = getSectionEnd(sections[sections.length - 1]);
+  const total = Math.max(duration, end);
+  const movable = Boolean(onMove) && sections.length > 1;
+  const playheadPlace = locateTime(sections, currentTime);
+  const highlighted = selected ?? (playheadPlace.gap ? null : sections[playheadPlace.position].index);
+  const draggedStart = drag?.type === "start" ? sections.find((section) => section.index === drag.index)?.at : undefined;
+
+  const fitScale = duration ? view.width / total : 0;
   const maxZoom = fitScale ? Math.max(1, MAX_PIXELS_PER_SECOND / fitScale) : 1;
   const currentZoom = Math.min(zoom, maxZoom);
-  const scale = fitScale * currentZoom;
-  const width = duration * scale;
+  const scale = drag ? drag.scale : fitScale * currentZoom;
+  const width = total * scale;
   const rulerStep = getRulerStep(scale);
-  const ticks = scale ? getRulerTicks(rulerStep, view.left / scale, Math.min(duration, (view.left + view.width) / scale)) : [];
-  const labels = placeTrimLabels(inPoint * scale, outPoint * scale, LABEL_WIDTH, width);
+  const ticks = scale ? getRulerTicks(rulerStep, view.left / scale, Math.min(total, (view.left + view.width) / scale)) : [];
+  const labels = placeTrimLabels(start * scale, end * scale, LABEL_WIDTH, width);
+  const cuts = sections.flatMap((section) => [section.at, getSectionEnd(section)]).slice(1, -1);
+  const cutLabels = placeCutLabels(cuts.map((time) => time * scale), labels, LABEL_WIDTH);
 
   useEffect(() => {
     const node = scrollRef.current;
@@ -84,17 +97,17 @@ export default function EditorTimeline({ duration, currentTime, inPoint, outPoin
   }, [Boolean(duration)]);
 
   useLayoutEffect(() => {
-    if (anchorRef.current) {
+    if (anchorRef.current && !drag) {
       scrollRef.current.scrollLeft = anchorRef.current.time * scale - anchorRef.current.x;
       anchorRef.current = null;
     }
-  }, [scale]);
+  }, [scale, drag]);
 
   useEffect(() => {
-    if (currentTime >= outPoint) {
-      onSeek(inPoint);
+    if (draggedStart !== undefined) {
+      onSeek(draggedStart);
     }
-  }, [currentTime]);
+  }, [draggedStart]);
 
   function zoomTo(nextZoom, clientX = null) {
     const node = scrollRef.current;
@@ -111,14 +124,14 @@ export default function EditorTimeline({ duration, currentTime, inPoint, outPoin
   function getPointerTime(e) {
     const visible = scrollRef.current.getBoundingClientRect();
     const x = clamp(e.clientX, visible.left, visible.right);
-    return clamp((x - contentRef.current.getBoundingClientRect().left) / scale, 0, duration);
+    return (x - contentRef.current.getBoundingClientRect().left) / scale;
   }
 
   function scrub(time) {
-    onSeek(clamp(time, inPoint, Math.max(inPoint, outPoint - SCRUB_END_GAP)));
+    onSeek(clamp(time, start, Math.max(start, end - SCRUB_END_GAP)));
   }
 
-  function startDrag(e, type) {
+  function startDrag(e, type, position) {
     if (e.button !== 0) {
       return;
     }
@@ -128,19 +141,37 @@ export default function EditorTimeline({ duration, currentTime, inPoint, outPoin
     const time = getPointerTime(e);
     if (type === "playhead") {
       dragRef.current = { type };
+      onSelect?.(null);
       scrub(time);
       return;
     }
 
-    const point = type === "in" ? inPoint : outPoint;
+    const section = sections[position];
+    const { index } = section;
     const playhead = getTime?.() ?? currentTime;
-    const canSnap = Math.abs(playhead - point) * scale > SNAP_PIXELS;
-    dragRef.current = { type, offset: time - point, snapTargets: canSnap ? [playhead] : [] };
+    onSelect?.(index);
+    if (type === "move") {
+      const others = sections.filter((other) => other !== section);
+      const snapTargets = [playhead, ...others.flatMap((other) => [other.at, getSectionEnd(other)])];
+      dragRef.current = { type, index, time, x: e.clientX, point: section.at, length: section.end - section.start, others, snapTargets };
+      return;
+    }
+
+    const point = type === "start" ? section.at : getSectionEnd(section);
+    dragRef.current = {
+      type,
+      index,
+      time,
+      point,
+      range: getTrimRange(sections, position, type, duration, sections.length > 1 ? undefined : MINIMUM_CLIP_LENGTH),
+      snapTargets: Math.abs(playhead - point) * scale > SNAP_PIXELS ? [playhead] : [],
+    };
+    setDrag({ type, index, scale });
   }
 
   function handleDrag(e) {
-    const drag = dragRef.current;
-    if (!drag) {
+    const current = dragRef.current;
+    if (!current || (current.type === "move" && !drag && Math.abs(e.clientX - current.x) < DRAG_START_PIXELS)) {
       return;
     }
 
@@ -148,23 +179,30 @@ export default function EditorTimeline({ duration, currentTime, inPoint, outPoin
     scrollRef.current.scrollLeft += (e.clientX - clamp(e.clientX, visible.left, visible.right)) / 4;
 
     const time = getPointerTime(e);
-    if (drag.type === "playhead") {
+    if (current.type === "playhead") {
       scrub(time);
       return;
     }
 
-    const point = snapTime(time - drag.offset, drag.snapTargets, SNAP_PIXELS / scale);
-    if (drag.type === "in") {
-      const safe = clamp(point, 0, Math.max(0, outPoint - MINIMUM_CLIP_LENGTH));
-      onSetIn(safe);
-      onSeek(safe);
-    } else {
-      onSetOut(clamp(point, Math.min(duration, inPoint + MINIMUM_CLIP_LENGTH), duration));
+    const point = current.point + time - current.time;
+    if (current.type === "move") {
+      setDrag((active) => active ?? { type: "move", index: current.index, scale });
+      onMove(current.index, placeSection(current.others, current.length, snapSection(point, current.length, current.snapTargets, SNAP_PIXELS / scale)));
+      return;
     }
+
+    onTrim(current.index, current.type, clamp(snapTime(point, current.snapTargets, SNAP_PIXELS / scale), ...current.range));
   }
 
   function endDrag() {
+    const current = dragRef.current;
     dragRef.current = null;
+    if (current && drag) {
+      const section = sections.find(({ index }) => index === drag.index);
+      const time = drag.type === "end" ? getSectionEnd(section) : section.at;
+      anchorRef.current = { time, x: time * scale - scrollRef.current.scrollLeft };
+      setDrag(null);
+    }
   }
 
   if (!duration) return null;
@@ -172,7 +210,8 @@ export default function EditorTimeline({ duration, currentTime, inPoint, outPoin
   return (
     <div className="timeline">
       <div className="timeline-toolbar">
-        <span className="timeline-length">Length {formatTimecode(outPoint - inPoint)}</span>
+        <span className="timeline-length">Length {formatTimecode(end - start)}</span>
+        {children && <div className="timeline-tools">{children}</div>}
         <div className="timeline-zoom">
           <Tooltip title="Zoom out (Ctrl + scroll)">
             <span>
@@ -233,15 +272,30 @@ export default function EditorTimeline({ duration, currentTime, inPoint, outPoin
           </div>
 
           <div className="timeline-track">
-            <div className="timeline-range" style={{ left: inPoint * scale, width: Math.max(0, outPoint - inPoint) * scale }}>
-              <div className="timeline-handle timeline-handle-in" title="Start (I)" onPointerDown={(e) => startDrag(e, "in")} />
-              <div className="timeline-handle timeline-handle-out" title="End (O)" onPointerDown={(e) => startDrag(e, "out")} />
-            </div>
+            <div className="timeline-black" style={{ left: start * scale, width: (end - start) * scale }} />
+            {sections.map((section, position) => (
+              <div
+                key={section.index}
+                className={[
+                  "timeline-range",
+                  sections.length > 1 && section.index === highlighted && "timeline-range--current",
+                  movable && "timeline-range--movable",
+                ].filter(Boolean).join(" ")}
+                style={{ left: section.at * scale, width: Math.max(0, section.end - section.start) * scale }}
+                onPointerDown={movable ? (e) => startDrag(e, "move", position) : undefined}
+              >
+                <div className="timeline-handle timeline-handle-in" title="Start (I)" onPointerDown={(e) => startDrag(e, "start", position)} />
+                <div className="timeline-handle timeline-handle-out" title="End (O)" onPointerDown={(e) => startDrag(e, "end", position)} />
+              </div>
+            ))}
           </div>
 
           <div className="timeline-labels">
-            <span style={{ width: LABEL_WIDTH, left: labels.start }}>{formatTimecode(inPoint)}</span>
-            <span style={{ width: LABEL_WIDTH, left: labels.end }}>{formatTimecode(outPoint)}</span>
+            <span style={{ width: LABEL_WIDTH, left: labels.start }}>{formatTimecode(start)}</span>
+            {cutLabels.map(({ index, left }) => (
+              <span key={index} className="timeline-cut-label" style={{ width: LABEL_WIDTH, left }}>{formatTimecode(cuts[index])}</span>
+            ))}
+            <span style={{ width: LABEL_WIDTH, left: labels.end }}>{formatTimecode(end)}</span>
           </div>
 
           <Playhead currentTime={currentTime} getTime={getTime} scale={scale} width={width} scrollRef={scrollRef} dragRef={dragRef} />

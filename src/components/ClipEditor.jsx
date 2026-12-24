@@ -11,6 +11,8 @@ import { toClipxUrl } from "../lib/trackMix.js";
 import { useClipDraft } from "../lib/clipDraft.js";
 import { createEdit, hasEdits } from "../lib/clipEdit.js";
 import { useClipPlayback } from "../lib/clipPlayback.js";
+import { trimSection } from "../lib/sections.js";
+import { joinSections } from "../../electron/utils/clipSections.js";
 import Button from '@mui/material/Button';
 import { supabase, getSession } from "../lib/supabase.js";
 import { getClipTagsError, getClipShareUrl, deleteClip } from "../lib/clipsApi.js";
@@ -89,27 +91,17 @@ export default function ClipEditor({
   const [clipNameError, setClipNameError] = useState("");
 
   const { draft, updateDraft, updateDetails } = useClipDraft(isSavedClip ? null : clip.path);
-  const [section] = draft.sections;
-  const playback = useClipPlayback(playerRef, clip, { screenPath: section.screen, levels: draft.levels, volume, muted: isMuted });
-  const { group, mix, mixTracks, views, multiScreen, activePath, frontView, offset, screen, currentTime, timelineDuration, timelineLoaded, seek } = playback;
-  const inPoint = section.start;
-  const outPoint = section.end === null ? timelineDuration : Math.min(section.end, timelineDuration);
+  const playback = useClipPlayback(playerRef, clip, { sections: draft.sections, levels: draft.levels, volume, muted: isMuted });
+  const { group, mix, mixTracks, views, multiScreen, activePath, frontView, screen, currentTime, timelineDuration, timelineLoaded, seek } = playback;
 
-  function changeSection(patch) {
-    updateDraft((current) => ({ sections: [{ ...current.sections[0], ...patch }] }));
-  }
-
-  function setStart(start) {
-    changeSection({ start });
-  }
-
-  function setEnd(end) {
-    changeSection({ end: end >= timelineDuration ? null : end });
+  function trim(index, edge, time) {
+    updateDraft(({ sections }) => ({ sections: trimSection(sections, index, edge, time, timelineDuration) }));
   }
 
   function selectView(nextPath) {
     playback.holdPosition(nextPath);
-    changeSection({ screen: nextPath === playback.homePath ? null : nextPath });
+    const nextScreen = nextPath === playback.homePath ? null : nextPath;
+    updateDraft(({ sections }) => ({ sections: sections.map((section) => ({ ...section, screen: nextScreen })) }));
   }
 
   function removeEdits() {
@@ -218,8 +210,7 @@ export default function ClipEditor({
             poster={activePath === clip.path ? thumbSrc : undefined}
             volume={volume}
             muted={isMuted}
-            startTime={inPoint - offset}
-            endTime={section.end === null ? Infinity : section.end - offset}
+            sections={playback.playerSections}
             showSkipButtons
             onNextClip={onNextClip}
             onPrevClip={onPrevClip}
@@ -229,7 +220,7 @@ export default function ClipEditor({
               setVolume(v);
               setIsMuted(m);
             }}
-            onKeyDown={(e) => playback.handleKeyDown(e, { inPoint, outPoint, onSetIn: setStart, onSetOut: setEnd })}
+            onKeyDown={(e) => playback.handleKeyDown(e, trim)}
           />
         </ScreenStage>
 
@@ -304,11 +295,9 @@ export default function ClipEditor({
             duration={timelineDuration}
             currentTime={currentTime}
             getTime={playback.getTime}
-            inPoint={inPoint}
-            outPoint={outPoint}
+            sections={playback.sections}
             onSeek={seek}
-            onSetIn={setStart}
-            onSetOut={setEnd}
+            onTrim={trim}
           />
         )}
 
@@ -330,8 +319,7 @@ export default function ClipEditor({
             mix={mix}
             screen={screen}
             target={multiScreen ? frontView : null}
-            start={Math.max(0, inPoint - offset)}
-            end={outPoint - offset}
+            sections={playback.fileSections}
             timelineLoaded={timelineLoaded}
             details={draft.details}
             onDetailsChange={updateDetails}
@@ -350,12 +338,12 @@ export default function ClipEditor({
   );
 }
 
-export function UploadMenu({clip, group, mix, screen, screens, target, start, end, timelineLoaded, details, onDetailsChange, onRefreshIndex, onSaveQueueEvent, onUploadQueueEvent, onDelete, uploading, saving, session}) {
+export function UploadMenu({clip, group, mix, screen, screens, target, sections, timelineLoaded, details, onDetailsChange, onRefreshIndex, onSaveQueueEvent, onUploadQueueEvent, onDelete, uploading, saving, session}) {
   const [deleteAnchor, setDeleteAnchor] = useState(null);
   const [friendsOptions, setFriendsOptions] = useState([]);
   const { ask, dialog } = useAskOnce();
   const userId = session?.user?.id;
-  const emptyRange = Boolean(screen) && timelineLoaded && end <= start;
+  const emptyRange = Boolean(screen) && timelineLoaded && !sections.length;
 
   useEffect(() => {
     async function loadFriends() {
@@ -419,7 +407,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
   const { title: clipTitle, tags, visibility } = details;
   const game = details.game === undefined ? detectedGame : details.game;
 
-  async function saveClip(clip, start, end, title, game, tags) {
+  async function saveClip(title) {
     if (!window?.clipx?.saveClip) {
       console.error("window.clipx.saveClip is not available (preload not wired?)");
       return;
@@ -427,16 +415,22 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
 
     const saveId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const displayName = title?.trim() || getEditableClipName(clip?.name) || "Untitled Clip";
-    onSaveQueueEvent?.({ type: "started", id: saveId, name: displayName, path: clip?.path });
+    let cancelled = false;
+    const cancel = () => {
+      cancelled = true;
+      window.clipx.cancelSave?.(saveId);
+    };
+    onSaveQueueEvent?.({ type: "started", id: saveId, name: displayName, path: clip?.path, cancel });
 
     try {
-      const response = await window.clipx.saveClip({clip, start, end, title, game, tags, mix, screen});
-      if (response === 200){
+      const response = await window.clipx.saveClip({ id: saveId, clip, sections, title, game, tags, mix, screen });
+      if (response?.status === 200) {
         onSaveQueueEvent?.({ type: "success", id: saveId });
-        return;
+        return response;
       }
       onSaveQueueEvent?.({ type: "failed", id: saveId, error: response?.error || "Something went wrong saving this clip. Please try again." });
     } catch (err) {
+      if (cancelled) return;
       console.error("Failed to save clip:", err);
       const message = String(err?.message || "")
         .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, "")
@@ -462,7 +456,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
     });
   }
 
-  async function uploadClip(clip, start, end, title, game, tags) {
+  async function uploadClip(title) {
     if (!window?.clipx?.uploadClip) {
       console.error("window.clipx.uploadClip is not available (preload not wired?)");
       return;
@@ -503,9 +497,17 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
         return;
       }
 
-      if (saveCopy) saveClip(clip, start, end, displayName, game, tags);
+      let source = { clip, sections, mix, screen };
+      if (saveCopy) {
+        const saving = saveClip(displayName);
+        const saved = joinSections(sections).length > 1 ? await saving : null;
+        if (cancelled) return;
+        if (saved) {
+          source = { clip: { ...clip, path: saved.path }, sections: [{ start: 0, end: saved.duration, at: 0 }], mix: null, screen: null };
+        }
+      }
 
-      const response = await window.clipx.uploadClip({ id: uploadId, clip, start, end, title: displayName, game, tags, userId, mix, screen });
+      const response = await window.clipx.uploadClip({ ...source, id: uploadId, title: displayName, game, tags, userId });
       if (response?.status === 200) {
         await paused;
         if (cancelled) {
@@ -606,7 +608,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
           {session && (
             <Button
               variant={"contained"}
-              onClick={() => {uploadClip(clip, start, end, clipTitle, game, tags)}}
+              onClick={() => uploadClip(clipTitle)}
               disabled={uploading || saving || emptyRange}
               loading={uploading}
               loadingPosition="start"
@@ -615,7 +617,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
           </Button>)}
         <Button
           variant={session ? "outlined" : "contained"}
-          onClick={() => {saveClip(clip, start, end, clipTitle, game, tags)}}
+          onClick={() => saveClip(clipTitle)}
           disabled={uploading || saving || emptyRange}
           loading={saving}
           loadingPosition="start"

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, IconButton, Tab, Tabs, Tooltip } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import ContentCutIcon from "@mui/icons-material/ContentCut";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import RedoIcon from "@mui/icons-material/Redo";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import UndoIcon from "@mui/icons-material/Undo";
@@ -16,38 +18,69 @@ import { useClipDraft } from "../lib/clipDraft.js";
 import { useClipPlayback } from "../lib/clipPlayback.js";
 import { isTextEntryActive } from "../lib/hotkeys.js";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
+import { closeGap, deleteSection, getSectionEnd, locateTime, moveSection, resolveSections, splitSection, trimSection } from "../lib/sections.js";
+import { clamp } from "../lib/timeline.js";
 import { toClipxUrl } from "../lib/trackMix.js";
 import "./advancededitor.css";
 
+const END_GAP = 0.01;
 const DRAFT_STATUS_LABELS = { saved: "Draft saved", failed: "Couldn't save the draft" };
 
 function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSaveQueueEvent, onUploadQueueEvent, triggerClipIndexRefresh, authSession, uploading, saving }) {
   const playerRef = useRef(null);
   const [tab, setTab] = useState("publish");
+  const [selected, setSelected] = useState(null);
   const { volume, muted, setVolume, setMuted } = usePlayerPrefs();
   const { details, ...savedEdit } = draft;
   const { history, edit, change, undo, redo } = useEditHistory(savedEdit);
-  const [section] = edit.sections;
+  const playback = useClipPlayback(playerRef, clip, { sections: edit.sections, levels: edit.levels, volume, muted });
+  const { group, mix, mixTracks, views, multiScreen, homePath, activePath, frontView, screen, currentTime, timelineDuration, seek } = playback;
 
-  const playback = useClipPlayback(playerRef, clip, { screenPath: section.screen, levels: edit.levels, volume, muted });
-  const { group, mix, mixTracks, views, multiScreen, homePath, activePath, frontView, offset, screen, currentTime, timelineDuration, seek } = playback;
-  const inPoint = section.start;
-  const outPoint = section.end === null ? timelineDuration : Math.min(section.end, timelineDuration);
-
-  function changeSection(patch) {
-    change((current) => ({ ...current, sections: [{ ...current.sections[0], ...patch }] }));
+  const inGap = selected === null && locateTime(playback.sections, currentTime).gap;
+  let deleteTitle = "Split the clip to delete a part";
+  if (edit.sections.length > 1) {
+    deleteTitle = inGap ? "Close this gap (Delete)" : "Delete the highlighted part (Delete)";
   }
 
-  function setStart(start) {
-    changeSection({ start });
+  function changeSections(update) {
+    change((current) => ({ ...current, sections: update(current.sections) }));
   }
 
-  function setEnd(end) {
-    changeSection({ end: end >= timelineDuration ? null : end });
+  function trim(index, edge, time) {
+    changeSections((sections) => trimSection(sections, index, edge, time, timelineDuration));
+  }
+
+  function move(index, at) {
+    changeSections((sections) => moveSection(sections, index, at));
+  }
+
+  function split() {
+    const time = playback.getTime() ?? currentTime;
+    setSelected(null);
+    changeSections((sections) => splitSection(sections, time, timelineDuration));
+  }
+
+  function deleteCurrent() {
+    const { sections } = playback;
+    const time = playback.getTime() ?? currentTime;
+    const { position, gap } = locateTime(sections, time);
+    const closing = gap && selected === null;
+    const target = closing ? null : sections.find(({ index }) => index === (selected ?? sections[position].index));
+    const next = closing ? closeGap(edit.sections, time, timelineDuration) : deleteSection(edit.sections, target.index, timelineDuration);
+    if (next === edit.sections) {
+      return;
+    }
+
+    const parts = resolveSections(next, timelineDuration);
+    const start = parts[0].at;
+    changeSections(() => next);
+    setSelected(null);
+    seek(clamp(closing ? getSectionEnd(sections[position - 1]) : target.at, start, Math.max(start, getSectionEnd(parts[parts.length - 1]) - END_GAP)));
   }
 
   function step(target, apply) {
     if (target) {
+      setSelected(null);
       playback.holdPosition(target.sections[0].screen);
       apply();
     }
@@ -65,7 +98,16 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
 
   useEffect(() => {
     function onKeyDown(e) {
-      if (!e.ctrlKey || isTextEntryActive(e)) {
+      if (isTextEntryActive(e)) {
+        return;
+      }
+
+      if (!e.ctrlKey) {
+        if (e.code === "KeyS") {
+          split();
+        } else if (e.code === "Delete" || e.code === "Backspace") {
+          deleteCurrent();
+        }
         return;
       }
 
@@ -125,7 +167,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
             ratio={playback.videoRatio}
             onSelect={(path) => {
               playback.holdPosition(path);
-              changeSection({ screen: path === homePath ? null : path });
+              changeSections((sections) => sections.map((section) => ({ ...section, screen: path === homePath ? null : path })));
             }}
           >
             <VideoPlayer
@@ -135,15 +177,14 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
               poster={activePath === clip.path && clip.thumbnailPath ? `clipx://image?path=${encodeURIComponent(clip.thumbnailPath)}` : undefined}
               volume={volume}
               muted={muted}
-              startTime={inPoint - offset}
-              endTime={section.end === null ? Infinity : section.end - offset}
+              sections={playback.playerSections}
               onLoadedMetadata={playback.handleLoadedMetadata}
               onTimeUpdate={playback.handleTimeUpdate}
               onVolumeChange={({ volume: v, muted: m }) => {
                 setVolume(v);
                 setMuted(m);
               }}
-              onKeyDown={(e) => playback.handleKeyDown(e, { inPoint, outPoint, onSetIn: setStart, onSetOut: setEnd })}
+              onKeyDown={(e) => playback.handleKeyDown(e, trim)}
             />
           </ScreenStage>
         </div>
@@ -171,8 +212,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
               mix={mix}
               screen={screen}
               target={multiScreen ? frontView : null}
-              start={Math.max(0, inPoint - offset)}
-              end={outPoint - offset}
+              sections={playback.fileSections}
               timelineLoaded={playback.timelineLoaded}
               details={details}
               onDetailsChange={updateDetails}
@@ -191,12 +231,28 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
         duration={timelineDuration}
         currentTime={currentTime}
         getTime={playback.getTime}
-        inPoint={inPoint}
-        outPoint={outPoint}
+        sections={playback.sections}
+        selected={selected}
         onSeek={seek}
-        onSetIn={setStart}
-        onSetOut={setEnd}
-      />
+        onTrim={trim}
+        onMove={move}
+        onSelect={setSelected}
+      >
+        <Tooltip title="Split at the playhead (S)">
+          <span>
+            <IconButton size="small" aria-label="Split" disabled={splitSection(edit.sections, currentTime, timelineDuration) === edit.sections} onClick={split}>
+              <ContentCutIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+        <Tooltip title={deleteTitle}>
+          <span>
+            <IconButton size="small" aria-label={inGap ? "Close gap" : "Delete part"} disabled={edit.sections.length < 2} onClick={deleteCurrent}>
+              <DeleteOutlineIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+      </EditorTimeline>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { toClipxUrl, useTrackMix } from "./trackMix.js";
 import { getHomeView, getScreenViews } from "./screenLayout.js";
 import { buildMix, getMixTracks } from "../../electron/utils/audioMix.js";
 import { getManifestFile } from "../../electron/utils/clipManifest.js";
+import { getSectionEnd, getTrimRange, locateTime, resolveSections, toFileSections } from "./sections.js";
 import { clamp, getFrameStep } from "./timeline.js";
 
 const DEFAULT_FRAME_RATE = 60;
@@ -36,14 +37,13 @@ function useMediaDurations(paths) {
   return durations;
 }
 
-export function useClipPlayback(playerRef, clip, { screenPath, levels, volume, muted }) {
+export function useClipPlayback(playerRef, clip, { sections: editedSections, levels, volume, muted }) {
   const isSavedClip = clip.collection === "saved";
   const [group, setGroup] = useState(null);
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [videoRatio, setVideoRatio] = useState(16 / 9);
   const frameRateRef = useRef(DEFAULT_FRAME_RATE);
-  const lastOffsetRef = useRef(null);
 
   const mixTracks = useMemo(() => getMixTracks(getManifestFile(group?.manifest, clip.name)?.audioTracks), [group, clip.name]);
   const mix = useMemo(() => buildMix(mixTracks, levels), [mixTracks, levels]);
@@ -59,7 +59,7 @@ export function useClipPlayback(playerRef, clip, { screenPath, levels, volume, m
     const primaryDuration = durations[clip.path];
     return Object.fromEntries(Object.entries(durations).map(([filePath, fileDuration]) => [filePath, primaryDuration ? primaryDuration - fileDuration : 0]));
   }, [durations, clip.path]);
-  const activePath = resolvePath(screenPath);
+  const activePath = resolvePath(editedSections[0].screen);
   const frontView = views.find((view) => view.path === activePath) || null;
   const offset = shifts[activePath] ?? 0;
   const screen = activePath !== clip.path ? { path: activePath, shift: offset } : null;
@@ -72,6 +72,12 @@ export function useClipPlayback(playerRef, clip, { screenPath, levels, volume, m
     muted
   );
 
+  const timelineDuration = duration + offset;
+  const sections = resolveSections(editedSections, timelineDuration);
+  const shownSections = toFileSections(resolveSections(editedSections, duration ? timelineDuration : Infinity), offset);
+  const fileSections = duration ? shownSections : [];
+  const playerSections = shownSections.length ? shownSections : [{ start: 0, end: Infinity, at: offset }];
+
   function resolvePath(filePath) {
     return multiScreen && views.some((view) => view.path === filePath) ? filePath : homePath;
   }
@@ -83,7 +89,7 @@ export function useClipPlayback(playerRef, clip, { screenPath, levels, volume, m
       return;
     }
 
-    player.resumeAt(Math.max(0, player.element.currentTime + offset - (shifts[nextPath] ?? 0)), player.paused);
+    player.resumeAt(player.currentTime, player.paused);
   }
 
   function loadGroup(cancelledRef) {
@@ -95,20 +101,6 @@ export function useClipPlayback(playerRef, clip, { screenPath, levels, volume, m
       })
       .catch((error) => console.error("Failed to load the clip's group:", error));
   }
-
-  useEffect(() => {
-    const last = lastOffsetRef.current;
-    lastOffsetRef.current = { path: activePath, offset };
-    const player = playerRef.current;
-    if (last?.path !== activePath || last.offset === offset || !(player?.element?.readyState > 0)) {
-      return;
-    }
-
-    const time = player.element.currentTime + last.offset - offset;
-    if (time >= 0) {
-      player.seek(time);
-    }
-  }, [activePath, offset]);
 
   useEffect(() => {
     let cancelled = false;
@@ -151,10 +143,7 @@ export function useClipPlayback(playerRef, clip, { screenPath, levels, volume, m
     });
   }, [group, activePath, shifts]);
 
-  const getTime = useCallback(() => {
-    const element = playerRef.current?.element;
-    return element?.readyState > 0 ? element.currentTime + offset : null;
-  }, [playerRef, offset]);
+  const getTime = useCallback(() => playerRef.current?.currentTime ?? null, [playerRef]);
 
   function handleLoadedMetadata(nextDuration) {
     setDuration(nextDuration);
@@ -165,21 +154,28 @@ export function useClipPlayback(playerRef, clip, { screenPath, levels, volume, m
   }
 
   function seek(time) {
-    playerRef.current?.seek(time - offset);
+    playerRef.current?.seek(time);
   }
 
-  function handleKeyDown(e, { inPoint, outPoint, onSetIn, onSetOut }) {
-    const time = getTime() ?? currentTime;
-    if (e.key === "i") {
-      onSetIn(Math.min(time, outPoint - 0.1));
+  function handleKeyDown(e, onTrim) {
+    if (!duration) {
+      return;
     }
-    if (e.key === "o") {
-      onSetOut(Math.max(time, inPoint + 0.1));
+
+    const time = getTime() ?? currentTime;
+    const { position, gap } = locateTime(sections, time);
+    if (e.key === "i" || e.key === "o") {
+      const edge = e.key === "i" ? "start" : "end";
+      const target = gap && edge === "end" ? position - 1 : position;
+      onTrim(sections[target].index, edge, clamp(time, ...getTrimRange(sections, target, edge, timelineDuration)));
     }
     if ((e.key === "," || e.key === ".") && !(e.repeat && playerRef.current?.element?.seeking)) {
       playerRef.current?.pause();
-      const nextTime = getFrameStep(time - offset, e.key === "," ? -1 : 1, frameRateRef.current) + offset;
-      seek(clamp(nextTime, inPoint, Math.max(inPoint, outPoint - LAST_FRAME_GAP)));
+      const direction = e.key === "," ? -1 : 1;
+      const shown = locateTime(playerSections, time);
+      const step = shown.gap ? direction / frameRateRef.current : getFrameStep(shown.source, direction, frameRateRef.current) - shown.source;
+      const start = sections[0].at;
+      seek(clamp(time + step, start, Math.max(start, getSectionEnd(sections[sections.length - 1]) - LAST_FRAME_GAP)));
     }
   }
 
@@ -192,16 +188,18 @@ export function useClipPlayback(playerRef, clip, { screenPath, levels, volume, m
     homePath,
     activePath,
     frontView,
-    offset,
     screen,
     videoRatio,
     currentTime,
     getTime,
-    timelineDuration: duration + offset,
+    timelineDuration,
+    sections,
+    fileSections,
+    playerSections,
     timelineLoaded: duration > 0 && Boolean(durations[clip.path] && durations[activePath]),
     holdPosition,
     handleLoadedMetadata,
-    handleTimeUpdate: (time) => setCurrentTime(time + offset),
+    handleTimeUpdate: setCurrentTime,
     handleKeyDown,
     seek,
   };

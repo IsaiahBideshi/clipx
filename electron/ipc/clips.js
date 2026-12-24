@@ -5,13 +5,31 @@ import { renameClip, saveClip, uploadClip, deleteClip, deleteClipGroup, keepClip
 
 import { createPauseGate, downloadFile } from "../utils/clipDownload.js";
 
-const uploadControllers = new Map();
+const renderControllers = new Map();
 const downloads = new Map();
 const approvedDownloads = new Map();
 
+async function runRender(event, id, channel, render) {
+  const controller = new AbortController();
+  renderControllers.set(id, controller);
+  try {
+    return await render((percent, rendering = false) => {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send(channel, { id, percent, rendering });
+      }
+    }, controller.signal);
+  } finally {
+    renderControllers.delete(id);
+  }
+}
+
 export function registerClipIpcHandlers() {
-  ipcMain.handle("save-clip", async (_event, options) => {
-    return await saveClip(options);
+  ipcMain.handle("save-clip", (event, options) => {
+    return runRender(event, options?.id, "save-clip:progress", (onProgress, signal) => saveClip(options, onProgress, signal));
+  });
+
+  ipcMain.handle("cancel-save", (_event, id) => {
+    renderControllers.get(id)?.abort();
   });
 
   ipcMain.handle("rename-clip", async (_event, clipPath, newName) => {
@@ -25,22 +43,12 @@ export function registerClipIpcHandlers() {
     }
   });
 
-  ipcMain.handle("upload-clip", async (event, options) => {
-    const controller = new AbortController();
-    uploadControllers.set(options?.id, controller);
-    try {
-      return await uploadClip(app, options, (percent) => {
-        if (!event.sender.isDestroyed()) {
-          event.sender.send("upload-clip:progress", { id: options?.id, percent });
-        }
-      }, controller.signal);
-    } finally {
-      uploadControllers.delete(options?.id);
-    }
+  ipcMain.handle("upload-clip", (event, options) => {
+    return runRender(event, options?.id, "upload-clip:progress", (onProgress, signal) => uploadClip(app, options, onProgress, signal));
   });
 
   ipcMain.handle("cancel-upload", (_event, id) => {
-    uploadControllers.get(id)?.abort();
+    renderControllers.get(id)?.abort();
   });
 
   ipcMain.handle("pick-download-path", async (event, { id, fileName }) => {

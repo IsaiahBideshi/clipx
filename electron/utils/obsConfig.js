@@ -6,6 +6,7 @@ export const OBS_ZIP_URL = `https://github.com/obsproject/obs-studio/releases/do
 export const OBS_ZIP_SHA256 = "3369a3ecd67b5669a8a08d77357f87cc786d1fba42fbbd1054d841a69f6271a7";
 export const OBS_PROFILE_NAME = "ClipX";
 export const KEYFRAME_PADDING_SECONDS = 5;
+const KEYFRAME_SECONDS = 2;
 
 const ENCODER_BY_GPU_VENDOR = {
   0x10de: "obs_nvenc_h264_tex",
@@ -64,7 +65,7 @@ export function buildObsConfigFiles({ port, password, clipsDir, seconds, encoder
         FPSCommon: fps,
       },
     }),
-    [path.join(profileDir, "recordEncoder.json")]: JSON.stringify({ rate_control: "CBR", bitrate: bitrate * 1000 }),
+    [path.join(profileDir, "recordEncoder.json")]: JSON.stringify({ rate_control: "CBR", bitrate: bitrate * 1000, keyint_sec: KEYFRAME_SECONDS }),
     [path.join("plugin_config", "obs-websocket", "config.json")]: JSON.stringify({
       alerts_enabled: false,
       auth_required: true,

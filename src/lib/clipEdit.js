@@ -3,15 +3,13 @@ import { useEffect, useRef, useState } from "react";
 const MAX_UNDO_STEPS = 100;
 
 export function createEdit({ start = 0, end = null, screen = null, levels = {} } = {}) {
-  return { version: 1, sections: [{ start, end, screen }], levels };
+  return { version: 1, sections: [{ start, end, screen, moved: 0 }], levels };
 }
 
 export function hasEdits(edit) {
-  const [section] = edit.sections;
   return (
-    section.start > 0 ||
-    section.end !== null ||
-    section.screen !== null ||
+    edit.sections.length > 1 ||
+    edit.sections.some(({ start, end, screen }) => start > 0 || end !== null || screen !== null) ||
     Object.values(edit.levels).some((level) => level.muted || (level.volume ?? 100) !== 100)
   );
 }

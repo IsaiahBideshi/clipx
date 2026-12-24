@@ -12,6 +12,7 @@ test("hasEdits ignores an untouched clip and volumes put back to 100%", () => {
   assert.equal(hasEdits(createEdit({ start: 1 })), true);
   assert.equal(hasEdits(createEdit({ end: 5 })), true);
   assert.equal(hasEdits(createEdit({ screen: "C:\\Screen 2.mp4" })), true);
+  assert.equal(hasEdits({ ...createEdit(), sections: [{ start: 0, end: 5, screen: null }, { start: 5, end: null, screen: null }] }), true);
 });
 
 test("a draft is kept for edits or publish details, and filled in when parts are missing", () => {

@@ -52,6 +52,23 @@ contextBridge.exposeInMainWorld("clipx", {
   getAdminState: () => ipcRenderer.invoke("get-admin-state"),
   exportLogs: () => ipcRenderer.invoke("logs:export"),
   saveClip: (clipInfo) => ipcRenderer.invoke("save-clip", clipInfo),
+  cancelSave: (id) => ipcRenderer.invoke("cancel-save", id),
+  onSaveProgress: (callback) => {
+    if (typeof callback !== "function") {
+      return () => {};
+    }
+
+    const listener = (_event, payload) => {
+      try {
+        callback(payload);
+      } catch (error) {
+        console.error("ClipX: Save progress callback failed:", error);
+      }
+    };
+
+    ipcRenderer.on("save-clip:progress", listener);
+    return () => ipcRenderer.removeListener("save-clip:progress", listener);
+  },
   uploadClip: (clipInfo) => ipcRenderer.invoke("upload-clip", clipInfo),
   cancelUpload: (id) => ipcRenderer.invoke("cancel-upload", id),
   onUploadProgress: (callback) => {

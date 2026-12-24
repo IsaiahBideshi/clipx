@@ -13,9 +13,18 @@ import SdIcon from "@mui/icons-material/Sd";
 import { isTextEntryActive } from "../lib/hotkeys.js";
 import { formatTime, spreadPins } from "../lib/clipSocial.js";
 import { hasWatched } from "../lib/clipViews.js";
+import { getSectionEnd, locateTime } from "../lib/sections.js";
+import { clamp } from "../lib/timeline.js";
 import "./player.css";
 
 const IDLE_HIDE_MS = 1200;
+const GAP_UPDATE_MS = 250;
+const SEEK_TOLERANCE = 0.001;
+const WHOLE_VIDEO = [{ start: 0, end: Infinity, at: 0 }];
+
+function getParts(sections, duration) {
+  return sections.map(({ start, end, at }) => ({ start, end: Number.isFinite(end) ? end : Math.max(start, duration), at }));
+}
 
 export default function VideoPlayer({
   ref,
@@ -25,8 +34,7 @@ export default function VideoPlayer({
   crossOrigin,
   volume = 1,
   muted = false,
-  startTime = 0,
-  endTime = Infinity,
+  sections = WHOLE_VIDEO,
   showSkipButtons = false,
   className,
   header,
@@ -51,6 +59,7 @@ export default function VideoPlayer({
   const stateRef = useRef({});
   const resumeRef = useRef(null);
   const watchedRef = useRef(false);
+  const placeRef = useRef({ position: 0, gapTime: null, playing: false });
 
   const [useOriginal, setUseOriginal] = useState(false);
   const [duration, setDuration] = useState(0);
@@ -60,17 +69,20 @@ export default function VideoPlayer({
   const [isMouseIdle, setIsMouseIdle] = useState(false);
   const [loading, setLoading] = useState(true);
   const [hasDimensions, setHasDimensions] = useState(false);
+  const [inGap, setInGap] = useState(false);
 
   const activeSrc = useOriginal && originalSrc ? originalSrc : src;
-  const start = Math.max(0, startTime);
-  const end = Number.isFinite(endTime) ? endTime : duration;
+  const parts = getParts(sections, duration);
+  const start = parts[0].at;
+  const end = getSectionEnd(parts[parts.length - 1]);
+  const hasCuts = parts.length > 1;
+  const sectionsKey = JSON.stringify(sections);
 
   const durationSafe = Number.isFinite(duration) && duration > 0 ? duration : 0;
-  const currentSafe = Math.min(Math.max(currentTime || 0, 0), durationSafe || 0);
   const volumePercent = Math.round((muted ? 0 : volume) * 100);
-  const miniProgressPct = end > start
-    ? ((currentSafe - start) / (end - start)) * 100
-    : 0;
+  const length = Math.max(0, end - start);
+  const position = clamp(currentTime - start, 0, length);
+  const miniProgressPct = length ? (position / length) * 100 : 0;
   const shouldUseIdleUi = isFullscreen && isMouseIdle;
   const pinPositions = durationSafe ? spreadPins(pins.map((pin) => Math.min(pin.at / durationSafe, 1))) : [];
 
@@ -79,7 +91,18 @@ export default function VideoPlayer({
   });
 
   useEffect(() => {
-    stateRef.current = { start, end, volume, muted, duration, currentTime };
+    const time = getTime();
+    stateRef.current.parts = parts;
+    if (videoRef.current?.readyState > 0) {
+      seek(time >= start && time < end ? time : start);
+    } else {
+      placeRef.current = { position: 0, gapTime: null, playing: false };
+      setInGap(false);
+    }
+  }, [sectionsKey]);
+
+  useEffect(() => {
+    stateRef.current = { parts, volume, muted };
   });
 
   useEffect(() => {
@@ -89,50 +112,116 @@ export default function VideoPlayer({
   }, [activeSrc]);
 
   useEffect(() => {
-    const el = videoRef.current;
-    if (!el || el.readyState < 2) return;
-    if (el.currentTime < start || el.currentTime >= end) {
-      el.currentTime = start;
-      setCurrentTime(start);
-      callbacksRef.current.onTimeUpdate?.(start);
-    }
-  }, [start]);
+    if (!hasCuts) return undefined;
 
-  function seek(time) {
+    let frame = 0;
+    let checkedAt = performance.now();
+    let updatedAt = checkedAt;
+
+    function check(now) {
+      const el = videoRef.current;
+      const place = placeRef.current;
+      const { parts } = stateRef.current;
+      const part = parts[place.position];
+      if (place.gapTime !== null) {
+        if (place.playing) {
+          place.gapTime += Math.max(0, now - checkedAt) / 1000;
+          if (place.gapTime >= part.at) {
+            seek(part.at, true);
+          } else if (now - updatedAt > GAP_UPDATE_MS) {
+            updatedAt = now;
+            updateTime(place.gapTime);
+          }
+        }
+      } else if (el?.readyState >= 2 && !el.seeking && el.currentTime >= part.end && (!el.paused || el.ended)) {
+        const next = parts[place.position + 1];
+        if (!next) {
+          finish();
+        } else if (Math.abs(next.at - getSectionEnd(part)) < SEEK_TOLERANCE && Math.abs(next.start - part.end) < SEEK_TOLERANCE && !el.ended) {
+          place.position += 1;
+        } else {
+          seek(getSectionEnd(part), true);
+        }
+      }
+      checkedAt = now;
+      frame = requestAnimationFrame(check);
+    }
+
+    frame = requestAnimationFrame(check);
+    return () => cancelAnimationFrame(frame);
+  }, [hasCuts]);
+
+  function getTime() {
+    const { position, gapTime } = placeRef.current;
+    const part = stateRef.current.parts?.[position];
+    if (!part) return 0;
+    return gapTime ?? part.at + clamp((videoRef.current?.currentTime ?? 0) - part.start, 0, part.end - part.start);
+  }
+
+  function updateTime(time) {
+    setCurrentTime(time);
+    callbacksRef.current.onTimeUpdate?.(time);
+  }
+
+  function isRunning() {
+    const el = videoRef.current;
+    return placeRef.current.playing || Boolean(el && !el.paused && !el.ended);
+  }
+
+  function seek(time, playing = isRunning()) {
     const el = videoRef.current;
     if (!el) return;
-    const t = Math.max(0, Math.min(time, el.duration || 0));
-    el.currentTime = t;
-    setCurrentTime(t);
-    callbacksRef.current.onTimeUpdate?.(t);
+    const { parts } = stateRef.current;
+    const t = clamp(time, parts[0].at, getSectionEnd(parts[parts.length - 1]));
+    const { position, gap, source } = locateTime(parts, t);
+
+    placeRef.current = { position, gapTime: gap ? t : null, playing: gap && playing };
+    setInGap(gap);
+    if (gap) {
+      el.pause();
+      setIsPlaying(playing);
+    }
+    if (Math.abs(el.currentTime - source) > SEEK_TOLERANCE) {
+      el.currentTime = source;
+    }
+    if (!gap && playing && el.paused) {
+      el.play().catch(() => {});
+    }
+    updateTime(t);
   }
 
   function play() {
     const el = videoRef.current;
     if (!el) return;
-    const { start, end } = stateRef.current;
-
-    if (el.currentTime < start || el.currentTime >= end) {
-      el.currentTime = start;
-      setCurrentTime(start);
-      callbacksRef.current.onTimeUpdate?.(start);
+    if (placeRef.current.gapTime !== null) {
+      placeRef.current.playing = true;
+      setIsPlaying(true);
+      return;
     }
 
-    el.play().catch(() => {});
+    const { parts } = stateRef.current;
+    const time = getTime();
+    seek(time >= getSectionEnd(parts[parts.length - 1]) ? parts[0].at : time, true);
   }
 
   function pause() {
+    if (placeRef.current.playing) {
+      placeRef.current.playing = false;
+      setIsPlaying(false);
+    }
     videoRef.current?.pause();
   }
 
-  function togglePlay() {
-    const el = videoRef.current;
-    if (!el) return;
+  function finish() {
+    pause();
+    seek(stateRef.current.parts[0].at, false);
+  }
 
-    if (el.paused || el.ended) {
-      play();
+  function togglePlay() {
+    if (isRunning()) {
+      pause();
     } else {
-      el.pause();
+      play();
     }
   }
 
@@ -151,7 +240,7 @@ export default function VideoPlayer({
 
   function toggleQuality() {
     const el = videoRef.current;
-    resumeRef.current = el ? { time: el.currentTime, paused: el.paused } : null;
+    resumeRef.current = el ? { time: getTime(), paused: !isRunning() } : null;
     setUseOriginal((value) => !value);
   }
 
@@ -200,10 +289,10 @@ export default function VideoPlayer({
       return duration;
     },
     get currentTime() {
-      return currentTime;
+      return videoRef.current?.readyState > 0 ? getTime() : currentTime;
     },
     get paused() {
-      return videoRef.current ? videoRef.current.paused : true;
+      return !isRunning();
     },
     get element() {
       return videoRef.current;
@@ -211,11 +300,13 @@ export default function VideoPlayer({
     resumeAt(time, paused) {
       resumeRef.current = { time, paused };
     },
-  }), [duration, currentTime, start, end]);
+  }), [duration, currentTime]);
 
   useEffect(() => {
     function onKeyDown(e) {
-      const { start, end, volume, duration, currentTime } = stateRef.current;
+      const { parts, volume } = stateRef.current;
+      const { at: start } = parts[0];
+      const end = getSectionEnd(parts[parts.length - 1]);
 
       if (isTextEntryActive(e)) return;
 
@@ -233,8 +324,7 @@ export default function VideoPlayer({
 
       if (e.key >= "0" && e.key <= "9") {
         e.preventDefault();
-        const percentage = e.key === "0" ? 0 : e.key / 10;
-        seek(Math.min(Math.max(percentage * duration, start), end));
+        seek(start + (e.key / 10) * (end - start));
       }
 
       if (e.key === "ArrowUp") {
@@ -249,11 +339,11 @@ export default function VideoPlayer({
       const seekStep = e.shiftKey ? 1 : 5;
       if (e.key === "ArrowLeft") {
         e.preventDefault();
-        seek(Math.max(currentTime - seekStep, start));
+        seek(getTime() - seekStep);
       }
       if (e.key === "ArrowRight") {
         e.preventDefault();
-        seek(Math.min(currentTime + seekStep, end));
+        seek(getTime() + seekStep);
       }
 
       if (e.code === "Space") {
@@ -346,7 +436,7 @@ export default function VideoPlayer({
       onMouseDown={handlePointerActivity}
       onMouseLeave={scheduleIdle}
     >
-      {loading && (
+      {loading && !inGap && (
         <div className="video-loader">
           <div className="spinner"></div>
         </div>
@@ -357,37 +447,35 @@ export default function VideoPlayer({
         crossOrigin={crossOrigin}
         onLoadedMetadata={(e) => {
           const d = e.target.duration;
+          stateRef.current.parts = getParts(sections, d);
           if (resumeRef.current) {
             const { time, paused } = resumeRef.current;
             resumeRef.current = null;
             autoplayedRef.current = true;
-            e.target.currentTime = time;
             if (paused) {
               e.target.pause();
-            } else {
-              e.target.play().catch(() => {});
             }
+            seek(time, !paused);
+          } else {
+            seek(sections[0].at, false);
           }
           setDuration(d);
           setHasDimensions(true);
           callbacksRef.current.onLoadedMetadata?.(d);
         }}
         onTimeUpdate={(e) => {
-          const t = e.target.currentTime;
           const el = e.target;
           if (!watchedRef.current && hasWatched(el.played, el.duration)) {
             watchedRef.current = true;
             callbacksRef.current.onWatched?.();
           }
-          if (end > start && t >= end && !el.paused) {
-            el.pause();
-            el.currentTime = start;
-            setCurrentTime(start);
-            callbacksRef.current.onTimeUpdate?.(start);
+          const { position, gapTime } = placeRef.current;
+          if (gapTime !== null) return;
+          if (position === parts.length - 1 && end > start && el.currentTime >= parts[position].end && !el.paused) {
+            finish();
             return;
           }
-          setCurrentTime(t);
-          callbacksRef.current.onTimeUpdate?.(t);
+          updateTime(getTime());
         }}
         onClick={togglePlay}
         onPlay={() => {
@@ -396,6 +484,7 @@ export default function VideoPlayer({
           callbacksRef.current.onPlay?.();
         }}
         onPause={() => {
+          if (placeRef.current.playing) return;
           setIsPlaying(false);
           callbacksRef.current.onPause?.();
         }}
@@ -417,7 +506,7 @@ export default function VideoPlayer({
         }}
         autoPlay={autoPlay}
         preload="auto"
-        className="video-player-element"
+        className={`video-player-element ${inGap ? "video-player-element-gap" : ""}`.trim()}
         onDoubleClick={toggleFullscreen}
         poster={poster}
       />
@@ -428,7 +517,7 @@ export default function VideoPlayer({
 
       <div className={`video-player-controls ${shouldUseIdleUi ? "controls-hidden" : ""}`} onClick={(e) => e.stopPropagation()}>
         <div className="video-progress-row">
-          <span>{formatTime(currentTime - start)}</span>
+          <span>{formatTime(position)}</span>
           <div className="video-seek">
             {pinPositions.length > 0 && (
               <div className="video-pins">
@@ -455,17 +544,17 @@ export default function VideoPlayer({
             )}
             <input
               type="range"
-              min={start}
-              max={end}
+              min={0}
+              max={length}
               step={0.01}
-              value={currentSafe}
-              onChange={(e) => seek(Number(e.target.value))}
+              value={position}
+              onChange={(e) => seek(start + Number(e.target.value))}
               onPointerUp={(e) => e.currentTarget.blur()}
               aria-label="Seek"
               className="video-seek-slider"
             />
           </div>
-          <span>{formatTime(Math.max(0, end - start))}</span>
+          <span>{formatTime(length)}</span>
         </div>
 
         <div className="video-actions-row">
@@ -520,11 +609,11 @@ export default function VideoPlayer({
         <div className="video-mini-timeline-wrap" onClick={(e) => e.stopPropagation()}>
           <input
             type="range"
-            min={start}
-            max={end}
+            min={0}
+            max={length}
             step={0.01}
-            value={currentSafe}
-            onChange={(e) => seek(Number(e.target.value))}
+            value={position}
+            onChange={(e) => seek(start + Number(e.target.value))}
             onPointerUp={(e) => e.currentTarget.blur()}
             aria-label="Seek timeline"
             className="video-mini-seek-slider"

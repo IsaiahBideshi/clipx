@@ -15,7 +15,7 @@ const details = { title: "", tags: [], visibility: "public" };
 export const SignedIn = () => (
   <Surface width={460}>
     <div className="upload-container" style={{ width: 360 }}>
-      <UploadMenu clip={clip} start={4} end={22} details={details} onDetailsChange={() => {}} session={{ user: { id: "preview-user" } }} onDelete={() => {}} uploading={false} setUploading={() => {}} saving={false} setSaving={() => {}} />
+      <UploadMenu clip={clip} sections={[{ start: 4, end: 22, at: 4 }]} details={details} onDetailsChange={() => {}} session={{ user: { id: "preview-user" } }} onDelete={() => {}} uploading={false} setUploading={() => {}} saving={false} setSaving={() => {}} />
     </div>
   </Surface>
 );
@@ -23,7 +23,7 @@ export const SignedIn = () => (
 export const SignedOut = () => (
   <Surface width={460}>
     <div className="upload-container" style={{ width: 360 }}>
-      <UploadMenu clip={clip} start={4} end={22} details={details} onDetailsChange={() => {}} session={null} onDelete={() => {}} uploading={false} setUploading={() => {}} saving={false} setSaving={() => {}} />
+      <UploadMenu clip={clip} sections={[{ start: 4, end: 22, at: 4 }]} details={details} onDetailsChange={() => {}} session={null} onDelete={() => {}} uploading={false} setUploading={() => {}} saving={false} setSaving={() => {}} />
     </div>
   </Surface>
 );
@@ -31,7 +31,7 @@ export const SignedOut = () => (
 export const Busy = () => (
   <Surface width={460}>
     <div className="upload-container" style={{ width: 360 }}>
-      <UploadMenu clip={clip} start={4} end={22} details={details} onDetailsChange={() => {}} session={{ user: { id: "preview-user" } }} onDelete={() => {}} uploading setUploading={() => {}} saving={false} setSaving={() => {}} />
+      <UploadMenu clip={clip} sections={[{ start: 4, end: 22, at: 4 }]} details={details} onDetailsChange={() => {}} session={{ user: { id: "preview-user" } }} onDelete={() => {}} uploading setUploading={() => {}} saving={false} setSaving={() => {}} />
     </div>
   </Surface>
 );

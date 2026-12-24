@@ -16,6 +16,11 @@ import { getNotificationContent } from "../lib/notificationItems.js";
 import { formatDate } from "./ClipCard.jsx";
 
 const RUNNING_TEXT = { save: "Saving ", upload: "Uploading ", download: "Downloading " };
+const CANCEL_TEXT = {
+  save: { question: "Cancel Save?", cancel: "Cancel save", keep: "Keep saving" },
+  upload: { question: "Cancel Upload?", cancel: "Cancel upload", keep: "Keep uploading" },
+  download: { question: "Cancel Download?", cancel: "Cancel download", keep: "Keep downloading" },
+};
 
 function isRunning(item) {
   return item.status === "saving" || item.status === "uploading" || item.status === "downloading";
@@ -197,7 +202,7 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
       detail = <span className="notification-detail" title={text}>{text}</span>;
     }
     const confirmingCancel = isRunning(item) && confirmCancelKey === item.key;
-    const transfer = item.kind === "download" ? "download" : "upload";
+    const cancelText = CANCEL_TEXT[item.kind];
     const paused = confirmingCancel && item.kind === "download";
 
     return (
@@ -210,9 +215,9 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
           </span>
           <span className="notification-body">
             <span className="notification-text notification-name">
-              {confirmingCancel ? (transfer === "download" ? "Cancel Download?" : "Cancel Upload?") : (
+              {confirmingCancel ? cancelText.question : (
                 <>
-                  {isRunning(item) && RUNNING_TEXT[item.kind]}
+                  {isRunning(item) && (item.rendering ? "Preparing " : RUNNING_TEXT[item.kind])}
                   <strong>{item.name}</strong>
                 </>
               )}
@@ -234,8 +239,8 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
                 <button
                   type="button"
                   className="notification-icon-button accept"
-                  aria-label={`Cancel ${transfer}`}
-                  title={`Cancel ${transfer}`}
+                  aria-label={cancelText.cancel}
+                  title={cancelText.cancel}
                   onClick={() => {
                     item.cancel();
                     dismissLocal(item.key);
@@ -246,8 +251,8 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
                 <button
                   type="button"
                   className="notification-icon-button decline"
-                  aria-label={`Keep ${transfer}ing`}
-                  title={`Keep ${transfer}ing`}
+                  aria-label={cancelText.keep}
+                  title={cancelText.keep}
                   autoFocus
                   onClick={stopConfirmingCancel}
                 >
@@ -258,8 +263,8 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
               <button
                 type="button"
                 className="notification-icon-button"
-                aria-label={`Cancel ${transfer}`}
-                title={`Cancel ${transfer}`}
+                aria-label={cancelText.cancel}
+                title={cancelText.cancel}
                 onClick={() => startConfirmingCancel(item)}
               >
                 <CloseIcon />

@@ -45,7 +45,7 @@ test("writes the replay buffer, video and websocket settings", () => {
   assert.match(profile, /BaseCX=2560\nBaseCY=1440\nOutputCX=1920\nOutputCY=1080\n/);
   assert.match(profile, /FPSCommon=30\n/);
   assert.match(profile, /RecTracks=7\n/);
-  assert.deepEqual(encoderSettings, { rate_control: "CBR", bitrate: 25000 });
+  assert.deepEqual(encoderSettings, { rate_control: "CBR", bitrate: 25000, keyint_sec: 2 });
   assert.equal(websocket.server_enabled, true);
   assert.equal(websocket.server_port, 4567);
   assert.equal(websocket.server_password, "pw");
