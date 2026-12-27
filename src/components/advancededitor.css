@@ -90,6 +90,7 @@
 }
 
 .advanced-editor-panel .MuiTab-root {
+  min-width: 0;
   text-transform: none;
 }
 
@@ -122,6 +123,47 @@
 .part-options-ends {
   display: flex;
   justify-content: space-between;
+}
+
+.text-options-add {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.text-options-add .MuiButton-root,
+.text-options-heading .MuiButton-root {
+  text-transform: none;
+}
+
+.text-options-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.part-options .text-options-fonts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.part-options .text-options-fonts .MuiToggleButton-root {
+  margin: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+}
+
+.text-options-color {
+  width: 100%;
+  height: 32px;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
 }
 
 .advanced-editor-panel .audio-mixer {

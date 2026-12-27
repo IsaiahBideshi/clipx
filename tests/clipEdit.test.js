@@ -13,6 +13,7 @@ test("hasEdits ignores an untouched clip and volumes put back to 100%", () => {
   assert.equal(hasEdits(createEdit({ end: 5 })), true);
   assert.equal(hasEdits(createEdit({ screen: "C:\\Screen 2.mp4" })), true);
   assert.equal(hasEdits({ ...createEdit(), vertical: true }), true);
+  assert.equal(hasEdits({ ...createEdit(), texts: [{ kind: "text", text: "Hi", at: 0, length: 3 }] }), true);
   assert.equal(hasEdits({ ...createEdit(), sections: [{ start: 0, end: null, screen: null, speed: 2 }] }), true);
   assert.equal(hasEdits({ ...createEdit(), sections: [{ start: 0, end: null, screen: null, muted: true }] }), true);
   assert.equal(hasEdits({ ...createEdit(), sections: [{ start: 0, end: 5, screen: null }, { start: 5, end: null, screen: null }] }), true);
@@ -58,6 +59,15 @@ test("a whole drag is one undo step, even when it starts without moving", () => 
 
   history = pushEdit(history, trim(4), {});
   assert.deepEqual(undoEdit(history).present, trim(3));
+});
+
+test("a drag that ends where it began leaves no undo step", () => {
+  const drag = {};
+  let history = pushEdit(createHistory(trim(0)), trim(1));
+  history = pushEdit(pushEdit(history, trim(5), drag), trim(1), drag);
+  assert.deepEqual(undoEdit(history).present, trim(0));
+  history = pushEdit(pushEdit(history, trim(6), drag), trim(7), drag);
+  assert.deepEqual(undoEdit(history).present, trim(1));
 });
 
 test("an edit that changes nothing isn't an undo step", () => {

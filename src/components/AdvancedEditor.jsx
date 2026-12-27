@@ -14,6 +14,8 @@ import ClipInfo from "./ClipInfo.jsx";
 import EditorTimeline from "./EditorTimeline.jsx";
 import PartOptions from "./PartOptions.jsx";
 import ScreenStage from "./ScreenStage.jsx";
+import TextLayer from "./TextLayer.jsx";
+import TextOptions from "./TextOptions.jsx";
 import VideoPlayer from "./VideoPlayer.jsx";
 import { createEdit, hasEdits, useEditHistory } from "../lib/clipEdit.js";
 import { useClipDraft } from "../lib/clipDraft.js";
@@ -21,6 +23,7 @@ import { useClipPlayback } from "../lib/clipPlayback.js";
 import { isTextEntryActive } from "../lib/hotkeys.js";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
 import { changeSection, closeGap, deleteSection, getSectionEnd, locateTime, moveSection, resolveSections, setSectionSpeed, splitSection, trimSection } from "../lib/sections.js";
+import { addText, changeParts, changeText, deletePart, getTextEnd } from "../lib/texts.js";
 import { clamp } from "../lib/timeline.js";
 import { toClipxUrl } from "../lib/trackMix.js";
 import "./advancededitor.css";
@@ -32,41 +35,89 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   const playerRef = useRef(null);
   const [tab, setTab] = useState("edit");
   const [selected, setSelected] = useState(null);
+  const [selectedText, setSelectedText] = useState(null);
+  const textInputRef = useRef(null);
   const { volume, muted, setVolume, setMuted } = usePlayerPrefs();
   const { details, ...savedEdit } = draft;
   const { history, edit, change, undo, redo } = useEditHistory(savedEdit);
   const playback = useClipPlayback(playerRef, clip, { sections: edit.sections, levels: edit.levels, vertical: edit.vertical, volume, muted });
   const { group, mix, mixTracks, views, multiScreen, homePath, playheadPart, frontView, screen, currentTime, duration, seek } = playback;
 
+  const currentText = edit.texts[selectedText];
   const inGap = selected === null && playback.inGap;
   const currentPart = playback.sections.find(({ index }) => index === selected) ?? (inGap ? null : playheadPart);
   let deleteTitle = "Split the clip to delete a part";
-  if (edit.sections.length > 1) {
+  if (currentText) {
+    deleteTitle = "Delete the selected text (Delete)";
+  } else if (edit.sections.length > 1) {
     deleteTitle = inGap ? "Close this gap (Delete)" : "Delete the highlighted part (Delete)";
   }
 
-  function changeSections(update) {
-    change((current) => ({ ...current, sections: update(current.sections) }));
-  }
-
-  function trim(index, edge, time, joined) {
-    const next = trimSection(edit.sections, index, edge, time, duration, joined);
-    if (edge === "end") {
-      applyKeepingPicture(next, () => changeSections(() => next));
-    } else {
-      changeSections(() => next);
+  function selectPart(index) {
+    setSelected(index);
+    setSelectedText(null);
+    if (index !== null) {
+      setTab((current) => (current === "text" ? "edit" : current));
     }
   }
 
-  function move(index, at) {
-    changeSections((sections) => moveSection(sections, index, at));
+  function selectText(index) {
+    setSelected(null);
+    setSelectedText(index);
+    setTab("text");
+  }
+
+  function changeSections(next, from = edit) {
+    const parts = changeParts(from, next, duration);
+    change((current) => ({ ...current, ...parts }));
+  }
+
+  function trim(index, edge, time, from = edit) {
+    const next = trimSection(from.sections, index, edge, time, duration);
+    if (edge === "end") {
+      applyKeepingPicture(next, () => changeSections(next, from));
+    } else {
+      changeSections(next, from);
+    }
+  }
+
+  function move(index, at, from) {
+    changeSections(moveSection(from.sections, index, at), from);
+  }
+
+  function updateText(index, patch, step) {
+    change((current) => ({ ...current, texts: changeText(current.texts, index, patch) }), step);
+  }
+
+  function changeCurrentText(patch, step) {
+    const time = playback.getTime() ?? currentTime;
+    if (time < currentText.at || time >= getTextEnd(currentText)) {
+      seek(currentText.at);
+    }
+    updateText(selectedText, patch, step);
+  }
+
+  function insertText(kind) {
+    const time = playback.getTime() ?? currentTime;
+    const { sections } = playback;
+    const texts = addText(edit.texts, kind, time, sections[0].at, getSectionEnd(sections[sections.length - 1]));
+    const added = texts[texts.length - 1];
+    playerRef.current?.pause();
+    flushSync(() => {
+      change((current) => ({ ...current, texts }));
+      selectText(texts.length - 1);
+    });
+    if (time < added.at || time >= getTextEnd(added)) {
+      seek(added.at);
+    }
+    textInputRef.current.select();
   }
 
   function changePart(patch) {
     if (currentPart.index !== playheadPart.index || playback.inGap) {
       seek(currentPart.at);
     }
-    changeSections((sections) => changeSection(sections, currentPart.index, patch));
+    changeSections(changeSection(edit.sections, currentPart.index, patch));
   }
 
   function applyKeepingPicture(next, apply) {
@@ -81,16 +132,22 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
 
   function changeSpeed(speed) {
     const next = setSectionSpeed(edit.sections, currentPart.index, speed, duration);
-    applyKeepingPicture(next, () => changeSections(() => next));
+    applyKeepingPicture(next, () => changeSections(next));
   }
 
   function split() {
     const time = playback.getTime() ?? currentTime;
-    setSelected(null);
-    changeSections((sections) => splitSection(sections, time, duration));
+    selectPart(null);
+    change((current) => ({ ...current, sections: splitSection(current.sections, time, duration) }));
   }
 
   function deleteCurrent() {
+    if (currentText) {
+      change((current) => ({ ...current, texts: current.texts.filter((_item, index) => index !== selectedText) }));
+      setSelectedText(null);
+      return;
+    }
+
     const { sections } = playback;
     const time = playback.getTime() ?? currentTime;
     const { position, gap } = locateTime(sections, time);
@@ -103,14 +160,15 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
 
     const parts = resolveSections(next, duration);
     const start = parts[0].at;
-    changeSections(() => next);
-    setSelected(null);
+    const left = closing ? changeParts(edit, next, duration) : deletePart(edit, next, target.index, duration);
+    change((current) => ({ ...current, ...left }));
+    selectPart(null);
     seek(clamp(closing ? getSectionEnd(sections[position - 1]) : target.at, start, Math.max(start, getSectionEnd(parts[parts.length - 1]) - END_GAP)));
   }
 
   function step(target, apply) {
     if (target) {
-      setSelected(null);
+      selectPart(null);
       applyKeepingPicture(target.sections, apply);
     }
   }
@@ -213,13 +271,27 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
                 setMuted(m);
               }}
               onKeyDown={(e) => playback.handleKeyDown(e, trim)}
-            />
+            >
+              {edit.texts.length > 0 && (
+                <TextLayer
+                  texts={edit.texts}
+                  frame={playback.frame}
+                  currentTime={currentTime}
+                  getTime={playback.getTime}
+                  selected={selectedText}
+                  onSelect={selectText}
+                  onMove={updateText}
+                  onEdit={() => textInputRef.current?.select()}
+                />
+              )}
+            </VideoPlayer>
           </ScreenStage>
         </div>
 
         <aside className="advanced-editor-panel">
           <Tabs value={tab} onChange={(_event, value) => setTab(value)} variant="fullWidth">
             <Tab label="Edit" value="edit" />
+            <Tab label="Text" value="text" />
             {mixTracks.length > 0 && <Tab label="Audio" value="audio" />}
             <Tab label="Publish" value="publish" />
           </Tabs>
@@ -232,6 +304,15 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
               onMuted={(nextMuted) => changePart({ muted: nextMuted })}
               onCrop={(crop) => changePart({ crop })}
               onVertical={(vertical) => change((current) => ({ ...current, vertical }))}
+            />
+          )}
+          {tab === "text" && (
+            <TextOptions
+              item={currentText}
+              inputRef={textInputRef}
+              onAdd={insertText}
+              onChange={changeCurrentText}
+              onDelete={deleteCurrent}
             />
           )}
           {tab === "audio" && mixTracks.length > 0 && (
@@ -252,6 +333,8 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
               target={multiScreen ? frontView : null}
               mixedScreens={playback.mixedScreens}
               vertical={edit.vertical}
+              texts={edit.texts}
+              frame={playback.frame}
               sections={playback.fileSections}
               timelineLoaded={playback.timelineLoaded}
               details={details}
@@ -272,11 +355,16 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
         currentTime={currentTime}
         getTime={playback.getTime}
         sections={playback.sections}
+        edit={edit}
+        texts={edit.texts}
         selected={selected}
+        selectedText={selectedText}
         onSeek={seek}
         onTrim={trim}
         onMove={move}
-        onSelect={setSelected}
+        onSelect={selectPart}
+        onSelectText={selectText}
+        onTextChange={updateText}
       >
         <Tooltip title="Split at the playhead (S)">
           <span>
@@ -287,7 +375,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
         </Tooltip>
         <Tooltip title={deleteTitle}>
           <span>
-            <IconButton size="small" aria-label={inGap ? "Close gap" : "Delete part"} disabled={edit.sections.length < 2} onClick={deleteCurrent}>
+            <IconButton size="small" aria-label={currentText ? "Delete text" : inGap ? "Close gap" : "Delete part"} disabled={!currentText && edit.sections.length < 2} onClick={deleteCurrent}>
               <DeleteOutlineIcon fontSize="small" />
             </IconButton>
           </span>

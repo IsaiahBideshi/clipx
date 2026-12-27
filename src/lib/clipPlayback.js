@@ -4,7 +4,7 @@ import { toClipxUrl, useTrackMix } from "./trackMix.js";
 import { getHomeView, getScreenViews } from "./screenLayout.js";
 import { buildMix, getMixTracks } from "../../electron/utils/audioMix.js";
 import { getManifestFile } from "../../electron/utils/clipManifest.js";
-import { getFrameSize, VERTICAL_RATIO } from "../../electron/utils/clipSections.js";
+import { getFrameSize } from "../../electron/utils/clipSections.js";
 import { CENTER_CROP, getSectionEnd, getTrimRange, locateTime, resolveSections, toFileSections } from "./sections.js";
 import { clamp, getFrameStep } from "./timeline.js";
 
@@ -61,7 +61,7 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, lev
   const playheadPart = sections[position];
   const usedPaths = [...new Set(sections.map((part) => part.path))];
   const usedFiles = usedPaths.map((filePath) => files[filePath]).filter((file) => file?.width && file.height);
-  const frame = usedFiles.length ? getFrameSize(usedFiles) : { width: 16, height: 9 };
+  const frame = getFrameSize(usedFiles.length ? usedFiles : [{ width: 1920, height: 1080 }], vertical);
 
   const shownSections = toFileSections(resolveSections(editedSections, duration || Infinity).map(addFile));
   const playerSections = (shownSections.length ? shownSections : [{ ...sections[0], start: 0, end: Infinity, at: sections[0].offset }])
@@ -190,7 +190,8 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, lev
     frontView: getView(playheadPart.path),
     screen: getScreen(playheadPart),
     mixedScreens: usedPaths.length > 1,
-    videoRatio: vertical ? VERTICAL_RATIO : frame.width / frame.height,
+    frame,
+    videoRatio: frame.width / frame.height,
     currentTime,
     getTime,
     duration,

@@ -32,14 +32,16 @@
 }
 
 .timeline-scroll {
+  max-height: 40vh;
   overflow-x: scroll;
-  overflow-y: hidden;
+  overflow-y: auto;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.24);
 }
 
 .timeline-scroll::-webkit-scrollbar {
+  width: 8px;
   height: 8px;
 }
 
@@ -90,6 +92,54 @@
   height: 40px;
   margin-top: 5px;
   background: rgba(255, 255, 255, 0.06);
+}
+
+.timeline-row {
+  position: relative;
+  height: 24px;
+  margin-top: 5px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.timeline-text {
+  --handle-color: #b79bff;
+  position: absolute;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 0 16px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: rgba(151, 117, 250, 0.42);
+  box-shadow: inset 0 0 0 1px var(--handle-color);
+  font-size: 0.72rem;
+  line-height: 24px;
+  text-align: left;
+  color: #f2f7ff;
+  white-space: nowrap;
+  cursor: grab;
+}
+
+.timeline-text--subtitle {
+  --handle-color: #ffc46b;
+  background: rgba(255, 178, 72, 0.36);
+}
+
+.timeline-text--selected {
+  box-shadow: inset 0 0 0 2px #f2f7ff;
+}
+
+.timeline-text:active {
+  cursor: grabbing;
+}
+
+.timeline-text .timeline-handle {
+  width: min(9px, 34%);
+}
+
+.timeline-text .timeline-handle::after {
+  top: 7px;
+  bottom: 7px;
+  left: 3px;
 }
 
 .timeline-black {
@@ -146,7 +196,7 @@
   bottom: 0;
   z-index: 1;
   width: min(12px, 34%);
-  background: #42e2b4;
+  background: var(--handle-color, #42e2b4);
   cursor: ew-resize;
   transition: background 180ms ease;
 }

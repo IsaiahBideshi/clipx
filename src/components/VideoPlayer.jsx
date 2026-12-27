@@ -59,7 +59,8 @@ export default function VideoPlayer({
   onWatched,
   onVolumeChange,
   onKeyDown,
-  autoPlay = true
+  autoPlay = true,
+  children
 }) {
   const videosRef = useRef(new Map());
   const durationsRef = useRef({});
@@ -568,6 +569,8 @@ export default function VideoPlayer({
           poster={index === 0 ? poster : undefined}
         />
       ))}
+
+      {children}
 
       {header && (
         <div className={`video-player-header ${shouldUseIdleUi ? "controls-hidden" : ""}`}>{header}</div>

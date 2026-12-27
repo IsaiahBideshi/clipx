@@ -1,4 +1,6 @@
+import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import ffmpeg from "fluent-ffmpeg";
 import { buildAudioFilter, buildAudioOutputOptions, MIX_LIMITER } from "./audioMix.js";
 import { getFrameSize, joinSections, needsEncoding } from "./clipSections.js";
@@ -89,7 +91,15 @@ function parseTimemark(timemark) {
   return String(timemark).split(":").reduce((total, part) => total * 60 + Number(part), 0);
 }
 
-async function renderSections(clipPath, sections, outputPath, { getInfo, mix, vertical, signal, onProgress }) {
+async function writePictures(dir, pictures) {
+  await Promise.all(pictures.map(({ png }, index) => fs.promises.writeFile(path.join(dir, `${index}.png`), png)));
+  const listPath = path.join(dir, "pictures.txt");
+  const entries = pictures.map(({ length }, index) => `file ${index}.png\noption framerate 1000\nduration ${length.toFixed(6)}\n`);
+  await fs.promises.writeFile(listPath, `ffconcat version 1.0\n${entries.join("")}`);
+  return listPath;
+}
+
+async function renderSections(clipPath, sections, outputPath, { getInfo, mix, vertical, picturesPath, signal, onProgress }) {
   const videoPaths = [...new Set(sections.map(({ screen }) => screen?.path ?? clipPath))];
   const infos = new Map(await Promise.all([...new Set([clipPath, ...videoPaths])].map(async (filePath) => [filePath, await getInfo(filePath)])));
   const videos = videoPaths.map((filePath) => infos.get(filePath));
@@ -145,7 +155,12 @@ async function renderSections(clipPath, sections, outputPath, { getInfo, mix, ve
   });
 
   const labels = parts.map((_part, index) => (hasAudio ? `[v${index}][a${index}]` : `[v${index}]`)).join("");
-  filters.push(`${labels}concat=n=${parts.length}:v=1:a=${hasAudio ? "1[video][joined]" : "0[video]"}`);
+  const joinedVideo = picturesPath ? "[picture]" : "[video]";
+  filters.push(`${labels}concat=n=${parts.length}:v=1:a=${hasAudio ? 1 : 0}${joinedVideo}${hasAudio ? "[joined]" : ""}`);
+  if (picturesPath) {
+    command.input(picturesPath).inputOptions(["-f concat", "-safe 0"]);
+    filters.push(`[${inputs}:v:0]${frame ? `scale=${frame.width}:${frame.height},` : ""}format=yuva420p[text]`, "[picture][text]overlay[video]");
+  }
   if (hasAudio) {
     filters.push(`[joined]${mix ? MIX_LIMITER : "anull"}[audio]`);
   }
@@ -181,10 +196,19 @@ async function renderSections(clipPath, sections, outputPath, { getInfo, mix, ve
   return duration;
 }
 
-export async function renderClip(clipPath, sections, outputPath, { getInfo, mix = null, vertical = false, signal = null, onProgress = () => {} }) {
+export async function renderClip(clipPath, sections, outputPath, { getInfo, mix = null, vertical = false, pictures = [], signal = null, onProgress = () => {} }) {
   const joined = joinSections(sections);
-  if (needsEncoding(sections, vertical)) {
-    return renderSections(clipPath, joined, outputPath, { getInfo, mix, vertical, signal, onProgress });
+  if (needsEncoding(sections, vertical, pictures.length > 0)) {
+    const picturesDir = pictures.length ? await fs.promises.mkdtemp(path.join(os.tmpdir(), "clipx-text-")) : null;
+    try {
+      const picturesPath = picturesDir && await writePictures(picturesDir, pictures);
+      return await renderSections(clipPath, joined, outputPath, { getInfo, mix, vertical, picturesPath, signal, onProgress });
+    } finally {
+      if (picturesDir) {
+        await fs.promises.rm(picturesDir, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 })
+          .catch((error) => console.error("ClipX: Failed to delete a clip's text pictures:", error));
+      }
+    }
   }
 
   const [{ start, end, screen, muted }] = joined;

@@ -39,7 +39,7 @@ export function locateTime(parts, time) {
   return { position, gap: position > 0 && time < at - TOUCHING_SECONDS, source: clamp(start + (time - at) * speed, start, end) };
 }
 
-export function getJoinedAfter(parts, position) {
+function getJoinedAfter(parts, position) {
   let last = position;
   while (last + 1 < parts.length && parts[last + 1].at - getSectionEnd(parts[last]) < TOUCHING_SECONDS) {
     last += 1;
@@ -86,7 +86,7 @@ export function changeSection(sections, index, patch) {
   return sections.map((section, position) => (position === index ? { ...section, ...patch } : section));
 }
 
-export function trimSection(sections, index, edge, time, duration, joined = null) {
+export function trimSection(sections, index, edge, time, duration) {
   const parts = resolveSections(sections, duration);
   const position = parts.findIndex((part) => part.index === index);
   const part = parts[position];
@@ -95,12 +95,12 @@ export function trimSection(sections, index, edge, time, duration, joined = null
     return changeSection(sections, index, { start: source, moved: sections.length > 1 ? time - source : 0 });
   }
 
-  const following = joined ?? getJoinedAfter(parts, position).map((next) => next.index);
+  const joined = getJoinedAfter(parts, position).map((next) => next.index);
   return sections.map((section, i) => {
     if (i === index) {
       return { ...section, end: source >= duration - TOUCHING_SECONDS ? null : source };
     }
-    return following.includes(i) ? { ...section, moved: (section.moved ?? 0) + time - getSectionEnd(part) } : section;
+    return joined.includes(i) ? { ...section, moved: (section.moved ?? 0) + time - getSectionEnd(part) } : section;
   });
 }
 

@@ -5,7 +5,6 @@ import {
   changeSection,
   closeGap,
   deleteSection,
-  getJoinedAfter,
   getTrimRange,
   locateTime,
   moveSection,
@@ -64,14 +63,6 @@ test("a joined part can be pulled back out until its neighbour's footage starts 
 
   const reordered = [{ start: 30, end: 40, moved: -30 }, { start: 0, end: 10, moved: 10 }, { start: 50, end: 55, moved: -26 }];
   assert.deepEqual(range(reordered, 0), [0.2, 14]);
-});
-
-test("parts that only meet during a drag aren't joined by it", () => {
-  const spaced = moveSection(split, 1, 25).slice(0, 2);
-  const joined = getJoinedAfter(resolveSections(spaced, DURATION), 0).map(({ index }) => index);
-  assert.deepEqual(joined, []);
-  const met = trimSection(spaced, 0, "end", 25, DURATION, joined);
-  assert.deepEqual(spots(trimSection(met, 0, "end", 18, DURATION, joined)), [[0, 18, 0], [20, 30, 25]]);
 });
 
 test("trimming a part's start leaves the others where they are", () => {

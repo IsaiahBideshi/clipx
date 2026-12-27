@@ -1,6 +1,6 @@
 const TOUCHING_SECONDS = 0.001;
 const DEFAULTS = { screen: null, speed: 1, muted: false, crop: 0.5 };
-export const VERTICAL_RATIO = 9 / 16;
+const VERTICAL_RATIO = 9 / 16;
 const MIN_SPEED = 0.1;
 const MAX_SPEED = 10;
 
@@ -36,9 +36,9 @@ export function getFrameSize(sizes, vertical = false) {
   return vertical ? { width: even(Math.min(width, height * VERTICAL_RATIO)), height: even(Math.min(height, width / VERTICAL_RATIO)) } : { width: even(width), height: even(height) };
 }
 
-export function needsEncoding(sections, vertical = false) {
+export function needsEncoding(sections, vertical = false, hasPictures = false) {
   const joined = joinSections(sections);
-  return vertical || joined.length > 1 || joined[0].speed !== 1;
+  return vertical || hasPictures || joined.length > 1 || joined[0].speed !== 1;
 }
 
 export function areValidSections(sections) {
@@ -59,4 +59,8 @@ export function areValidSections(sections) {
       );
     })
   );
+}
+
+export function arePicturesValid(pictures) {
+  return Array.isArray(pictures) && pictures.every(({ length, png }) => Number.isFinite(length) && length > 0 && png instanceof Uint8Array);
 }

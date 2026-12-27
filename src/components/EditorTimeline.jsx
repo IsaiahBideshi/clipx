@@ -3,8 +3,9 @@ import { IconButton, Slider, Tooltip } from "@mui/material";
 import VolumeOffIcon from "@mui/icons-material/VolumeOff";
 import ZoomInIcon from "@mui/icons-material/ZoomIn";
 import ZoomOutIcon from "@mui/icons-material/ZoomOut";
-import { getJoinedAfter, getSectionEnd, getTrimRange, locateTime, placeSection, snapSection } from "../lib/sections.js";
+import { getSectionEnd, getTrimRange, locateTime, placeSection, snapSection } from "../lib/sections.js";
 import { clamp, formatTimecode, getRulerStep, getRulerTicks, placeCutLabels, placeTrimLabels, snapTime } from "../lib/timeline.js";
+import { getTextEnd, getTextRange, getTextRows } from "../lib/texts.js";
 import "./editortimeline.css";
 
 const MINIMUM_CLIP_LENGTH = 3;
@@ -58,7 +59,7 @@ function Playhead({ currentTime, getTime, scale, width, scrollRef, dragRef }) {
   );
 }
 
-export default function EditorTimeline({ duration, currentTime, sections, selected = null, onSeek, onTrim, onMove, onSelect, getTime, children }) {
+export default function EditorTimeline({ duration, currentTime, sections, edit, texts = [], selected = null, selectedText = null, onSeek, onTrim, onMove, onSelect, onSelectText, onTextChange, getTime, children }) {
   const scrollRef = useRef(null);
   const contentRef = useRef(null);
   const dragRef = useRef(null);
@@ -154,7 +155,7 @@ export default function EditorTimeline({ duration, currentTime, sections, select
     if (type === "move") {
       const others = sections.filter((other) => other !== section);
       const snapTargets = [playhead, ...others.flatMap((other) => [other.at, getSectionEnd(other)])];
-      dragRef.current = { type, index, time, x: e.clientX, point: section.at, length: getSectionEnd(section) - section.at, others, snapTargets };
+      dragRef.current = { type, index, time, x: e.clientX, point: section.at, length: getSectionEnd(section) - section.at, others, snapTargets, edit };
       return;
     }
 
@@ -164,16 +165,57 @@ export default function EditorTimeline({ duration, currentTime, sections, select
       index,
       time,
       point,
-      joined: getJoinedAfter(sections, position).map((next) => next.index),
+      edit,
       range: getTrimRange(sections, position, type, duration, sections.length > 1 ? undefined : MINIMUM_CLIP_LENGTH),
       snapTargets: Math.abs(playhead - point) * scale > SNAP_PIXELS ? [playhead] : [],
     };
     setDrag({ type, index, scale });
   }
 
+  function startTextDrag(e, edge, index) {
+    if (e.button !== 0) {
+      return;
+    }
+
+    e.stopPropagation();
+    contentRef.current.setPointerCapture(e.pointerId);
+    onSelectText(index);
+    const item = texts[index];
+    const others = texts.filter((other) => other !== item && other.kind === item.kind).sort((a, b) => a.at - b.at);
+    dragRef.current = {
+      type: "text",
+      edge,
+      index,
+      item,
+      x: e.clientX,
+      time: getPointerTime(e),
+      others: item.kind === "subtitle" ? others.map(({ at, length }) => ({ at, start: 0, end: length })) : [],
+      range: getTextRange(texts, index, edge, total),
+      snapTargets: [
+        getTime?.() ?? currentTime,
+        ...sections.flatMap((section) => [section.at, getSectionEnd(section)]),
+        ...others.flatMap((other) => [other.at, getTextEnd(other)]),
+      ],
+    };
+  }
+
+  function dragText({ edge, index, item, others, range, snapTargets, time: startTime }, time) {
+    const distance = SNAP_PIXELS / scale;
+    const point = (edge === "end" ? getTextEnd(item) : item.at) + time - startTime;
+    if (edge === "move") {
+      const at = clamp(snapSection(point, item.length, snapTargets, distance), 0, Math.max(0, total - item.length));
+      onTextChange(index, { at: placeSection(others, item.length, at) });
+      return;
+    }
+
+    const snapped = clamp(snapTime(point, snapTargets, distance), ...range);
+    onTextChange(index, edge === "end" ? { length: snapped - item.at } : { at: snapped, length: getTextEnd(item) - snapped });
+  }
+
   function handleDrag(e) {
     const current = dragRef.current;
-    if (!current || (current.type === "move" && !drag && Math.abs(e.clientX - current.x) < DRAG_START_PIXELS)) {
+    const waiting = current?.type === "text" ? !current.moving : current?.type === "move" && !drag;
+    if (!current || (waiting && Math.abs(e.clientX - current.x) < DRAG_START_PIXELS)) {
       return;
     }
 
@@ -186,14 +228,20 @@ export default function EditorTimeline({ duration, currentTime, sections, select
       return;
     }
 
-    const point = current.point + time - current.time;
-    if (current.type === "move") {
-      setDrag((active) => active ?? { type: "move", index: current.index, scale });
-      onMove(current.index, placeSection(current.others, current.length, snapSection(point, current.length, current.snapTargets, SNAP_PIXELS / scale)));
+    if (current.type === "text") {
+      current.moving = true;
+      dragText(current, time);
       return;
     }
 
-    onTrim(current.index, current.type, clamp(snapTime(point, current.snapTargets, SNAP_PIXELS / scale), ...current.range), current.joined);
+    const point = current.point + time - current.time;
+    if (current.type === "move") {
+      setDrag((active) => active ?? { type: "move", index: current.index, scale });
+      onMove(current.index, placeSection(current.others, current.length, snapSection(point, current.length, current.snapTargets, SNAP_PIXELS / scale)), current.edit);
+      return;
+    }
+
+    onTrim(current.index, current.type, clamp(snapTime(point, current.snapTargets, SNAP_PIXELS / scale), ...current.range), current.edit);
   }
 
   function endDrag() {
@@ -272,6 +320,24 @@ export default function EditorTimeline({ duration, currentTime, sections, select
               </div>
             ))}
           </div>
+
+          {getTextRows(texts).map((row) => (
+            <div key={`${row[0].item.kind}-${row[0].index}`} className="timeline-row">
+              {row.map(({ index, item }) => (
+                <div
+                  key={index}
+                  className={`timeline-text timeline-text--${item.kind} ${index === selectedText ? "timeline-text--selected" : ""}`}
+                  style={{ left: item.at * scale, width: item.length * scale }}
+                  title={item.text}
+                  onPointerDown={(e) => startTextDrag(e, "move", index)}
+                >
+                  <span>{item.text}</span>
+                  <div className="timeline-handle timeline-handle-in" onPointerDown={(e) => startTextDrag(e, "start", index)} />
+                  <div className="timeline-handle timeline-handle-out" onPointerDown={(e) => startTextDrag(e, "end", index)} />
+                </div>
+              ))}
+            </div>
+          ))}
 
           <div className="timeline-track">
             <div className="timeline-black" style={{ left: start * scale, width: (end - start) * scale }} />

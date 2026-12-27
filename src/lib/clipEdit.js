@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 const MAX_UNDO_STEPS = 100;
 
 export function createEdit({ start = 0, end = null, screen = null, levels = {} } = {}) {
-  return { version: 1, sections: [{ start, end, screen, moved: 0 }], levels, vertical: false };
+  return { version: 1, sections: [{ start, end, screen, moved: 0 }], levels, vertical: false, texts: [] };
 }
 
 export function hasEdits(edit) {
@@ -11,6 +11,7 @@ export function hasEdits(edit) {
     edit.sections.length > 1 ||
     edit.sections.some(({ start, end, screen, speed = 1, muted = false }) => start > 0 || end !== null || screen !== null || speed !== 1 || muted) ||
     Boolean(edit.vertical) ||
+    edit.texts.length > 0 ||
     Object.values(edit.levels).some((level) => level.muted || (level.volume ?? 100) !== 100)
   );
 }
@@ -34,6 +35,11 @@ export function pushEdit(history, edit, press = null) {
   }
 
   const sameDrag = press !== null && history.press === press;
+  const before = history.past[history.past.length - 1];
+  if (sameDrag && JSON.stringify(edit) === JSON.stringify(before)) {
+    return { past: history.past.slice(0, -1), present: before, future: [], press: null };
+  }
+
   return {
     past: sameDrag ? history.past : [...history.past, history.present].slice(-MAX_UNDO_STEPS),
     present: edit,
@@ -94,8 +100,7 @@ export function useEditHistory(initialEdit) {
   return {
     history,
     edit: history.present,
-    change(update) {
-      const press = pressRef.current;
+    change(update, press = pressRef.current) {
       setHistory((current) => pushEdit(current, update(current.present), press));
     },
     undo: () => setHistory(undoEdit),

@@ -221,6 +221,41 @@ test("parts can switch between screens of different sizes and rates, also cut to
   assert.deepEqual(await getSilences(verticalPath), []);
 });
 
+test("text pictures cover the video for exactly their time, in both shapes", async () => {
+  const videoPath = path.join(dir, "plain.mp4");
+  await run(ffmpegPath, [
+    "-f", "lavfi", "-i", "color=blue:size=640x360:rate=30:duration=4", "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", videoPath,
+  ]);
+  const draw = async (name, filter) => {
+    const filePath = path.join(dir, name);
+    await run(ffmpegPath, ["-f", "lavfi", "-i", `color=black@0:size=1280x720,format=rgba,${filter}`, "-frames:v", "1", filePath]);
+    return new Uint8Array(await fs.promises.readFile(filePath));
+  };
+  const blank = await draw("blank.png", "null");
+  const leftHalf = await draw("left.png", "drawbox=w=640:h=720:color=red@1:t=fill:replace=1");
+  const info = { frameRate: 30, width: 640, height: 360, bitrate: null, hasAudio: true };
+  const pictures = [{ length: 0.517, png: blank }, { length: 1, png: leftHalf }, { length: 1.483, png: blank }];
+  const sections = [{ start: 0.5, end: 1.5, at: 0.5 }, { start: 2, end: 3, at: 2.5 }];
+  const existing = (await fs.promises.readdir(os.tmpdir())).filter((name) => name.startsWith("clipx-text-"));
+
+  for (const vertical of [false, true]) {
+    const outputPath = path.join(dir, `text-${vertical}.mp4`);
+    await renderClip(videoPath, sections, outputPath, { getInfo: async () => info, vertical, pictures });
+    const lumas = await getFrames(outputPath);
+    assert.equal(lumas.length, 90);
+    const covered = lumas.flatMap((luma, index) => (luma > lumas[index < 30 || index >= 60 ? 0 : 59] + 3 ? [index] : []));
+    assert.deepEqual([covered[0], covered.at(-1), covered.length], [16, 45, 30]);
+    assert.equal((await getColors(outputPath, 0.8)).left, "red");
+    assert.equal((await getColors(outputPath, 0.3)).left, "blue");
+    assert.equal((await getColors(outputPath, 1.2)).left, "red");
+    assert.equal((await getColors(outputPath, 1.8)).left, "black");
+  }
+
+  const left = (await fs.promises.readdir(os.tmpdir())).filter((name) => name.startsWith("clipx-text-") && !existing.includes(name));
+  assert.deepEqual(left, []);
+});
+
 test("a split without a cut still copies the video", async () => {
   const outputPath = path.join(dir, "split.mp4");
   await renderClip(clipPath, [{ start: 1, end: 2, at: 1 }, { start: 2, end: 3, at: 2 }], outputPath, { getInfo });
