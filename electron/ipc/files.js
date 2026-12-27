@@ -1,7 +1,10 @@
 import { BrowserWindow, dialog, ipcMain } from "electron";
 
+import { getMediaInfo } from "../utils/ffmpeg.js";
+import { saveClipImage } from "../services/clipImageService.js";
+import { searchGifs } from "../services/klipyService.js";
 import { generateThumbnail, scanFolder, openInExplorer } from "../services/fileService.js";
-import { addClipUpload, clipIndexEvents, getClipGroup, getClipUploadIds, getLocalClipSummary, getOriginalClip, getSavedClip, listLocalClips, markIndexedClipSeen, refreshLocalClipIndex, removeClipUpload } from "../services/clipIndexService.js";
+import { addClipUpload, clipIndexEvents, getClipDraft, getClipGroup, getClipUploadIds, getLocalClipSummary, getOriginalClip, getSavedClip, listLocalClips, markIndexedClipSeen, refreshLocalClipIndex, removeClipUpload, saveClipDraft } from "../services/clipIndexService.js";
 
 let clipIndexForwarderRegistered = false;
 
@@ -86,6 +89,28 @@ export function registerFileIpcHandlers() {
   ipcMain.handle("local-clips:mark-seen", async (_event, clipPath) => {
     if (typeof clipPath === "string") {
       markIndexedClipSeen(clipPath);
+    }
+  });
+
+  ipcMain.handle("local-clips:get-frame-rate", async (_event, clipPath) => {
+    return typeof clipPath === "string" ? (await getMediaInfo(clipPath)).frameRate : null;
+  });
+
+  ipcMain.handle("local-clips:get-draft", async (_event, clipPath) => {
+    return typeof clipPath === "string" ? getClipDraft(clipPath) : null;
+  });
+
+  ipcMain.handle("save-clip-image", async (_event, bytes) => {
+    return await saveClipImage(bytes);
+  });
+
+  ipcMain.handle("search-gifs", async (_event, query, page) => {
+    return await searchGifs(query, page);
+  });
+
+  ipcMain.handle("local-clips:save-draft", async (_event, clipPath, draft) => {
+    if (typeof clipPath === "string") {
+      saveClipDraft(clipPath, draft);
     }
   });
 

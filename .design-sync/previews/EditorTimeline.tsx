@@ -10,12 +10,12 @@ function Surface({ children, width = 420, height }) {
 
 export const Trimmed = () => (
   <Surface width={760}>
-    <EditorTimeline duration={30} currentTime={11} inPoint={4} outPoint={22} onSeek={() => {}} onSetIn={() => {}} onSetOut={() => {}} />
+    <EditorTimeline duration={30} currentTime={11} sections={[{ index: 0, start: 4, end: 22, at: 4 }]} onSeek={() => {}} onTrim={() => {}} />
   </Surface>
 );
 
 export const FullLength = () => (
   <Surface width={760}>
-    <EditorTimeline duration={30} currentTime={3} inPoint={0} outPoint={30} onSeek={() => {}} onSetIn={() => {}} onSetOut={() => {}} />
+    <EditorTimeline duration={30} currentTime={3} sections={[{ index: 0, start: 0, end: 30, at: 0 }]} onSeek={() => {}} onTrim={() => {}} />
   </Surface>
 );

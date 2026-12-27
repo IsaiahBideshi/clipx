@@ -15,8 +15,8 @@ function getTrackLabel(track, game) {
   return String(track.name || "").replace(/\.exe$/i, "");
 }
 
-export default function AudioMixer({ tracks, levels, game, onChange }) {
-  const [open, setOpen] = useState(false);
+export default function AudioMixer({ tracks, levels, game, onChange, alwaysOpen = false }) {
+  const [open, setOpen] = useState(alwaysOpen);
   const changed = tracks.some((track) => levels[track.index]?.muted || (levels[track.index]?.volume ?? 100) !== 100);
 
   function updateLevel(index, patch) {
@@ -26,12 +26,14 @@ export default function AudioMixer({ tracks, levels, game, onChange }) {
   return (
     <div className="audio-mixer" data-disable-global-hotkeys>
       <div className="audio-mixer-header">
-        <button type="button" className="audio-mixer-toggle" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
-          <GraphicEqIcon fontSize="small" />
-          <span>Audio tracks</span>
-          {changed && <span className="audio-mixer-badge">Custom mix</span>}
-          <ExpandMoreIcon fontSize="small" className={`audio-mixer-chevron ${open ? "audio-mixer-chevron--open" : ""}`} />
-        </button>
+        {!alwaysOpen && (
+          <button type="button" className="audio-mixer-toggle" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+            <GraphicEqIcon fontSize="small" />
+            <span>Audio tracks</span>
+            {changed && <span className="audio-mixer-badge">Custom mix</span>}
+            <ExpandMoreIcon fontSize="small" className={`audio-mixer-chevron ${open ? "audio-mixer-chevron--open" : ""}`} />
+          </button>
+        )}
         {changed && (
           <button type="button" className="audio-mixer-reset" onClick={() => onChange({})}>
             Reset
@@ -52,6 +54,7 @@ export default function AudioMixer({ tracks, levels, game, onChange }) {
                   size="small"
                   aria-label={level.muted ? `Unmute ${label}` : `Mute ${label}`}
                   onClick={() => updateLevel(track.index, { muted: !level.muted })}
+                  onPointerUp={() => document.activeElement?.blur()}
                 >
                   {level.muted ? <VolumeOffIcon fontSize="small" /> : <VolumeUpIcon fontSize="small" />}
                 </IconButton>

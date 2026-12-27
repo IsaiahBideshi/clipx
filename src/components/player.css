@@ -104,9 +104,19 @@
   aspect-ratio: 16 / 9;
 }
 
+.video-player-element-gap {
+  filter: brightness(0);
+}
+
 .video-player-element {
   width: 100%;
   display: block;
+}
+
+.video-player-element-back {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
 }
 
 .video-player-controls {

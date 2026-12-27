@@ -1,4 +1,5 @@
 const MAX_TRACK_VOLUME = 2;
+export const MIX_LIMITER = "alimiter=level=false:latency=true";
 
 export function getMixTracks(audioTracks) {
   const tracks = Array.isArray(audioTracks) ? audioTracks : [];
@@ -15,19 +16,30 @@ export function buildMix(tracks, levels) {
   return mix.some((track) => track.volume !== 1) ? mix : null;
 }
 
-export function buildAudioOutputOptions(mix, audioInput = 0) {
-  const tracks = (Array.isArray(mix) ? mix : [])
+function getMixedTracks(mix) {
+  return (Array.isArray(mix) ? mix : [])
     .filter((track) => Number.isInteger(track?.index) && track.index > 1)
     .map((track) => ({ index: track.index, volume: Math.min(Math.max(Number(track.volume) || 0, 0), MAX_TRACK_VOLUME) }));
+}
 
+export function buildAudioFilter(mix, audioInput, label) {
+  const tracks = getMixedTracks(mix);
   if (!tracks.length) {
+    return `[${audioInput}:a:0]anull`;
+  }
+
+  const inputs = tracks.map((track, position) => `[${audioInput}:a:${track.index - 1}]volume=${track.volume}[${label}${position}]`).join(";");
+  const labels = tracks.map((_track, position) => `[${label}${position}]`).join("");
+  return `${inputs};${labels}amix=inputs=${tracks.length}:normalize=0`;
+}
+
+export function buildAudioOutputOptions(mix, audioInput = 0) {
+  if (!getMixedTracks(mix).length) {
     return ["-map", "0:v:0", "-map", `${audioInput}:a:0?`, "-c", "copy"];
   }
 
-  const inputs = tracks.map((track, position) => `[${audioInput}:a:${track.index - 1}]volume=${track.volume}[a${position}]`).join(";");
-  const labels = tracks.map((_track, position) => `[a${position}]`).join("");
   return [
-    "-filter_complex", `${inputs};${labels}amix=inputs=${tracks.length}:normalize=0,alimiter=level=false:latency=true[mix]`,
+    "-filter_complex", `${buildAudioFilter(mix, audioInput, "a")},${MIX_LIMITER}[mix]`,
     "-map", "0:v:0",
     "-map", "[mix]",
     "-c:v", "copy",

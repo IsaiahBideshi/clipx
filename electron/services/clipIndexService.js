@@ -97,6 +97,11 @@ function getDb() {
 
     CREATE INDEX IF NOT EXISTS idx_clip_uploads_path
       ON clip_uploads(path);
+
+    CREATE TABLE IF NOT EXISTS clip_drafts (
+      path TEXT PRIMARY KEY,
+      draft_json TEXT NOT NULL
+    );
   `);
 
   const columns = new Set(db.prepare("PRAGMA table_info(clips)").all().map((column) => column.name));
@@ -332,6 +337,8 @@ export function moveClipReferences(oldPath, newPath) {
 
   getDb().prepare("DELETE FROM clips WHERE path = ?").run(normalizeStoredPath(newPath));
   getDb().prepare("DELETE FROM clip_uploads WHERE path = ?").run(normalizeStoredPath(newPath));
+  saveClipDraft(newPath, getClipDraft(oldPath));
+  saveClipDraft(oldPath, null);
   getDb()
     .prepare(`
       UPDATE clips
@@ -377,7 +384,25 @@ export function removeClipUpload(clipId) {
   }
 }
 
-export function forgetClipUploads(clipPath) {
+export function getClipDraft(clipPath) {
+  return parseJson(getDb().prepare("SELECT draft_json FROM clip_drafts WHERE path = ?").pluck().get(normalizeStoredPath(clipPath)));
+}
+
+export function listClipDrafts() {
+  return getDb().prepare("SELECT draft_json FROM clip_drafts").pluck().all();
+}
+
+export function saveClipDraft(clipPath, draft) {
+  const normalizedPath = normalizeStoredPath(clipPath);
+  if (draft) {
+    getDb().prepare("INSERT OR REPLACE INTO clip_drafts (path, draft_json) VALUES (?, ?)").run(normalizedPath, JSON.stringify(draft));
+  } else {
+    getDb().prepare("DELETE FROM clip_drafts WHERE path = ?").run(normalizedPath);
+  }
+}
+
+export function forgetClip(clipPath) {
+  saveClipDraft(clipPath, null);
   if (!isHiddenOriginal(clipPath)) {
     getDb().prepare("DELETE FROM clip_uploads WHERE path = ?").run(normalizeStoredPath(clipPath));
   }
@@ -554,7 +579,7 @@ export async function upsertIndexedClip(rootPath, filePath, options = {}) {
   const { groupPath, groupRole, createdAtMs, sessionId, gameName } = getClipGroupInfo(normalizedFilePath);
   const savedGameName = getSavedGameName(savedMetadata || parseJson(existingRow?.saved_metadata_json));
   if (existingRow && !rewriting && !rewritingPaths.has(normalizedFilePath) && !isSameFileContent(existingRow.id, id)) {
-    forgetClipUploads(normalizedFilePath);
+    forgetClip(normalizedFilePath);
   }
 
   getDb()

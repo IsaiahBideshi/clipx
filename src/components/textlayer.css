@@ -1,0 +1,56 @@
+.text-layer {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  pointer-events: none;
+}
+
+.text-layer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.text-layer-box {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  border-radius: 4px;
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.text-layer-box:hover {
+  outline: 1px dashed rgba(255, 255, 255, 0.7);
+}
+
+.text-layer-box--selected,
+.text-layer-box--selected:hover {
+  outline: 2px solid var(--accent);
+}
+
+.text-layer-corner {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: #f7f8ff;
+  cursor: nwse-resize;
+}
+
+.text-layer-failed {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: rgba(20, 23, 32, 0.85);
+  font-size: 0.8rem;
+  text-align: center;
+  color: #ff9c9c;
+  pointer-events: none;
+}

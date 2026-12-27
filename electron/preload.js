@@ -52,6 +52,23 @@ contextBridge.exposeInMainWorld("clipx", {
   getAdminState: () => ipcRenderer.invoke("get-admin-state"),
   exportLogs: () => ipcRenderer.invoke("logs:export"),
   saveClip: (clipInfo) => ipcRenderer.invoke("save-clip", clipInfo),
+  cancelSave: (id) => ipcRenderer.invoke("cancel-save", id),
+  onSaveProgress: (callback) => {
+    if (typeof callback !== "function") {
+      return () => {};
+    }
+
+    const listener = (_event, payload) => {
+      try {
+        callback(payload);
+      } catch (error) {
+        console.error("ClipX: Save progress callback failed:", error);
+      }
+    };
+
+    ipcRenderer.on("save-clip:progress", listener);
+    return () => ipcRenderer.removeListener("save-clip:progress", listener);
+  },
   uploadClip: (clipInfo) => ipcRenderer.invoke("upload-clip", clipInfo),
   cancelUpload: (id) => ipcRenderer.invoke("cancel-upload", id),
   onUploadProgress: (callback) => {
@@ -96,7 +113,6 @@ contextBridge.exposeInMainWorld("clipx", {
   deleteClip: (clipPath) => ipcRenderer.invoke("delete-clip", clipPath),
   deleteClipGroup: (clipPath) => ipcRenderer.invoke("delete-clip-group", clipPath),
   keepClipScreen: (clipPath, screen) => ipcRenderer.invoke("keep-clip-screen", clipPath, screen),
-  getClipData: (clipPath) => ipcRenderer.invoke("get-clip-data", clipPath),
   getGameData: (gameId) => ipcRenderer.invoke("get-game-data", gameId),
   signInWithGoogle: () => ipcRenderer.invoke("sign-in-with-google"),
   authStorageGet: (key) => ipcRenderer.invoke("auth-storage-get", key),
@@ -155,6 +171,11 @@ contextBridge.exposeInMainWorld("clipx", {
   getOriginalClip: (clipPath) => ipcRenderer.invoke("local-clips:get-original", clipPath),
   getSavedClip: (clipPath) => ipcRenderer.invoke("local-clips:get-saved", clipPath),
   markLocalClipSeen: (clipPath) => ipcRenderer.invoke("local-clips:mark-seen", clipPath),
+  getFrameRate: (clipPath) => ipcRenderer.invoke("local-clips:get-frame-rate", clipPath),
+  getClipDraft: (clipPath) => ipcRenderer.invoke("local-clips:get-draft", clipPath),
+  saveClipImage: (bytes) => ipcRenderer.invoke("save-clip-image", bytes),
+  searchGifs: (query, page) => ipcRenderer.invoke("search-gifs", query, page),
+  saveClipDraft: (clipPath, draft) => ipcRenderer.invoke("local-clips:save-draft", clipPath, draft),
   addClipUpload: (clipPath, clipId) => ipcRenderer.invoke("local-clips:add-upload", clipPath, clipId),
   removeClipUpload: (clipId) => ipcRenderer.invoke("local-clips:remove-upload", clipId),
   getClipUploadIds: () => ipcRenderer.invoke("local-clips:upload-ids"),

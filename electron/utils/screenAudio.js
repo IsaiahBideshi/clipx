@@ -1,20 +1,9 @@
-import { execFile } from "child_process";
-import { promisify } from "util";
 import ffmpeg from "fluent-ffmpeg";
-import ffmpegPath from "ffmpeg-static";
 
-import { resolveFfmpegPath } from "./ffmpeg.js";
-
-const execFileAsync = promisify(execFile);
-
-async function getMediaDuration(filePath) {
-  const { stderr } = await execFileAsync(resolveFfmpegPath(ffmpegPath), ["-hide_banner", "-i", filePath]).catch((error) => error);
-  const match = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(stderr));
-  return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null;
-}
+import { getMediaInfo } from "./ffmpeg.js";
 
 export async function copyScreenAudio(videoPath, audioPath, outputPath) {
-  const [audioDuration, videoDuration] = await Promise.all([getMediaDuration(audioPath), getMediaDuration(videoPath)]);
+  const [{ duration: audioDuration }, { duration: videoDuration }] = await Promise.all([getMediaInfo(audioPath), getMediaInfo(videoPath)]);
   if (audioDuration === null || videoDuration === null) {
     throw new Error("Couldn't read the recordings' lengths.");
   }

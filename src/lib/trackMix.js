@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 const DRIFT_SECONDS = 0.08;
 const VIDEO_EVENTS = ["emptied", "play", "pause", "playing", "waiting", "seeking", "seeked", "ratechange", "timeupdate"];
@@ -31,18 +31,22 @@ export function onVideoSync(video, sync) {
   return () => VIDEO_EVENTS.forEach((name) => video.removeEventListener(name, sync));
 }
 
-function createTrackMixer(video) {
+function createTrackMixer() {
   const context = new AudioContext();
   const videoGain = context.createGain();
   const limiter = new DynamicsCompressorNode(context, { threshold: 0, knee: 0, ratio: 20, attack: 0 });
   const master = context.createGain();
-  context.createMediaElementSource(video).connect(videoGain).connect(context.destination);
+  videoGain.connect(context.destination);
   limiter.connect(master).connect(context.destination);
 
   let stems = [];
   let pending = [];
   let fallback = null;
-  let settings = { mix: null, offset: 0, external: false, volume: 1, muted: false };
+  let settings = { mix: null, external: false, volume: 1, muted: false };
+  let video = null;
+  let place = { offset: 0, silent: false };
+  let stopSync = () => {};
+  const connected = new WeakSet();
   let closed = false;
 
   const isWanted = () => Boolean(settings.mix || settings.external);
@@ -50,12 +54,12 @@ function createTrackMixer(video) {
   const isReady = ({ audio }) => audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA && !audio.seeking;
 
   function sync() {
-    if (video.readyState === 0 || video.seeking) {
+    if (!video || video.readyState === 0 || video.seeking) {
       [...stems, ...pending].forEach(({ audio }) => audio.pause());
       return;
     }
     const running = !video.paused && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
-    const target = video.currentTime + settings.offset;
+    const target = video.currentTime + place.offset;
     for (const { audio, lead } of stems) {
       syncMedia(audio, target, running && isAudible(), video.playbackRate, lead);
     }
@@ -75,7 +79,7 @@ function createTrackMixer(video) {
       pending = [createStem({ index: 1, path: fallback, fallback: true })];
     }
     videoGain.gain.value = isAudible() ? 0 : 1;
-    master.gain.value = settings.muted ? 0 : settings.volume;
+    master.gain.value = settings.muted || place.silent ? 0 : settings.volume;
     for (const stem of stems) {
       const mixVolume = settings.mix?.find((track) => track.index === stem.index)?.volume;
       stem.gain.gain.value = stem.fallback ? 1 : stem.index === 1 ? (settings.mix ? 0 : 1) : (mixVolume ?? 0);
@@ -133,10 +137,20 @@ function createTrackMixer(video) {
     apply();
   }
 
-  const stopSync = onVideoSync(video, sync);
-
   return {
-    video,
+    follow(nextVideo, offset, silent) {
+      if (video !== nextVideo) {
+        stopSync();
+        if (!connected.has(nextVideo)) {
+          connected.add(nextVideo);
+          context.createMediaElementSource(nextVideo).connect(videoGain);
+        }
+        video = nextVideo;
+        stopSync = onVideoSync(video, sync);
+      }
+      place = { offset, silent };
+      apply();
+    },
     setSettings(nextSettings) {
       settings = nextSettings;
       apply();
@@ -166,21 +180,19 @@ function createTrackMixer(video) {
   };
 }
 
-export function useTrackMix(playerRef, clipPath, { mix, offset = 0, external = false }, volume, muted) {
+export function useTrackMix(clipPath, { mix, external = false }, volume, muted) {
   const mixerRef = useRef(null);
+  const followedRef = useRef(null);
   const stemsRef = useRef(null);
 
   useEffect(() => () => mixerRef.current?.close(), []);
 
   useEffect(() => {
-    const video = playerRef.current?.element;
-    if (mixerRef.current && mixerRef.current.video !== video) {
-      mixerRef.current.close();
-      mixerRef.current = null;
-      stemsRef.current = null;
-    }
-    if (!mixerRef.current && (mix || external) && video) {
-      mixerRef.current = createTrackMixer(video);
+    if (!mixerRef.current && (mix || external)) {
+      mixerRef.current = createTrackMixer();
+      if (followedRef.current) {
+        mixerRef.current.follow(...followedRef.current);
+      }
     }
 
     const mixer = mixerRef.current;
@@ -192,7 +204,7 @@ export function useTrackMix(playerRef, clipPath, { mix, offset = 0, external = f
       stemsRef.current = null;
       mixer.clearStems();
     }
-    mixer.setSettings({ mix, offset, external, volume, muted });
+    mixer.setSettings({ mix, external, volume, muted });
 
     if ((mix || external) && !stemsRef.current) {
       const request = { path: clipPath };
@@ -217,5 +229,10 @@ export function useTrackMix(playerRef, clipPath, { mix, offset = 0, external = f
           }
         });
     }
-  }, [playerRef, clipPath, mix, offset, external, volume, muted]);
+  }, [clipPath, mix, external, volume, muted]);
+
+  return useCallback((video, offset, silent) => {
+    followedRef.current = [video, offset, silent];
+    mixerRef.current?.follow(video, offset, silent);
+  }, []);
 }

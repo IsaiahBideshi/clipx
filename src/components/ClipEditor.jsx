@@ -1,19 +1,26 @@
-import { useRef, useState, useEffect, useMemo } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 
 import EditorTimeline from "./EditorTimeline.jsx";
 import VideoPlayer from "./VideoPlayer";
 import ClipDetailsFields from "./ClipDetailsFields.jsx";
 import AudioMixer from "./AudioMixer.jsx";
+import TextLayer from "./TextLayer.jsx";
+import ClipInfo from "./ClipInfo.jsx";
 import { useAskOnce } from "./AskOnceDialog.jsx";
 import ScreenStage, { ScreenIcon } from "./ScreenStage.jsx";
-import { toClipxUrl, useTrackMix } from "../lib/trackMix.js";
-import { getHomeView, getScreenViews } from "../lib/screenLayout.js";
-import { buildMix, getMixTracks } from "../../electron/utils/audioMix.js";
-import { getManifestFile } from "../../electron/utils/clipManifest.js";
+import { toClipxUrl } from "../lib/trackMix.js";
+import { useClipDraft } from "../lib/clipDraft.js";
+import { createEdit, hasEdits } from "../lib/clipEdit.js";
+import { useClipPlayback } from "../lib/clipPlayback.js";
+import { changeSection, trimSection } from "../lib/sections.js";
+import { changeParts, drawLayers, getShownTexts } from "../lib/texts.js";
+import { needsEncoding } from "../../electron/utils/clipSections.js";
 import Button from '@mui/material/Button';
 import { supabase, getSession } from "../lib/supabase.js";
 import { getClipTagsError, getClipShareUrl, deleteClip } from "../lib/clipsApi.js";
 import { Divider, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
+import ContentCutIcon from "@mui/icons-material/ContentCut";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CloseIcon from '@mui/icons-material/Close';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -22,42 +29,16 @@ import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import DeleteSweepIcon from "@mui/icons-material/DeleteSweep";
 import CenterFocusStrongIcon from "@mui/icons-material/CenterFocusStrong";
 import HistoryIcon from "@mui/icons-material/History";
+import MovieEditIcon from "@mui/icons-material/MovieEdit";
+import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import fallBackThumb from "../assets/thumbnail.svg";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
 import { useBackdropClose } from "../lib/modalClose.js";
 
 
-function getEditableClipName(fileName) {
+export function getEditableClipName(fileName) {
   const name = String(fileName || "");
   return name.replace(/\.(mp4|webm|mov)$/i, "");
-}
-
-function useMediaDurations(paths) {
-  const [durations, setDurations] = useState({});
-  const key = paths.join("|");
-
-  useEffect(() => {
-    let cancelled = false;
-    setDurations({});
-    const probes = paths.map((filePath) => {
-      const probe = document.createElement("video");
-      probe.preload = "metadata";
-      probe.onloadedmetadata = () => {
-        if (!cancelled) {
-          setDurations((current) => ({ ...current, [filePath]: probe.duration }));
-        }
-      };
-      probe.src = toClipxUrl(filePath);
-      return probe;
-    });
-
-    return () => {
-      cancelled = true;
-      probes.forEach((probe) => probe.removeAttribute("src"));
-    };
-  }, [key]);
-
-  return durations;
 }
 
 function getClipNameValidationError(value) {
@@ -94,6 +75,7 @@ export default function ClipEditor({
   triggerClipIndexRefresh,
   onViewLinked,
   onRename,
+  onOpenEditor,
   authSession,
   uploading,
   saving
@@ -101,101 +83,36 @@ export default function ClipEditor({
   const playerRef = useRef(null);
   const backdropProps = useBackdropClose(onClose, true);
 
-  const [duration, setDuration] = useState(0);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [inPoint, setInPoint] = useState(0);
-  const [outPoint, setOutPoint] = useState(0);
-
   const [thumbSrc, setThumbSrc] = useState(fallBackThumb);
 
   const { volume, muted: isMuted, setVolume, setMuted: setIsMuted } = usePlayerPrefs();
 
-  const [clipData, setClipData] = useState(null);
   const [linkedClip, setLinkedClip] = useState(null);
   const isSavedClip = clip.collection === "saved";
 
+  const [timelineOpen, setTimelineOpen] = useState(false);
   const [isEdittingClipName, setIsEdittingClipName] = useState(false);
   const [clipName, setClipName] = useState(null);
   const [clipNameError, setClipNameError] = useState("");
 
-  const [group, setGroup] = useState(null);
-  const [trackLevels, setTrackLevels] = useState({});
-  const [videoRatio, setVideoRatio] = useState(16 / 9);
-  const mixTracks = useMemo(() => getMixTracks(getManifestFile(group?.manifest, clip.name)?.audioTracks), [group, clip.name]);
-  const mix = useMemo(() => buildMix(mixTracks, trackLevels), [mixTracks, trackLevels]);
+  const { draft, updateDraft, updateDetails } = useClipDraft(isSavedClip ? null : clip.path, clip.renamedFrom);
+  const playback = useClipPlayback(playerRef, clip, { sections: draft.sections, levels: draft.levels, vertical: draft.vertical, volume, muted: isMuted });
+  const { group, mix, mixTracks, views, multiScreen, playheadPart, frontView, screen, currentTime, duration, timelineLoaded, seek } = playback;
 
-  const [frontPath, setFrontPath] = useState(clip.path);
-  const switchingRef = useRef(false);
-  const views = useMemo(
-    () => (group && !isSavedClip && group.files.some((file) => file.path === clip.path) ? getScreenViews(group.files) : []),
-    [group, isSavedClip, clip.path]
-  );
-  const homeView = useMemo(() => getHomeView(views, clip.path), [views, clip.path]);
-  const hasViews = views.length > 0;
-  const multiScreen = views.length > 1;
-  const durations = useMediaDurations(multiScreen ? group.files.map((file) => file.path) : []);
-  const shifts = useMemo(() => {
-    const primaryDuration = durations[clip.path];
-    return Object.fromEntries(Object.entries(durations).map(([filePath, fileDuration]) => [filePath, primaryDuration ? primaryDuration - fileDuration : 0]));
-  }, [durations, clip.path]);
-  const activePath = multiScreen && views.some((view) => view.path === frontPath) ? frontPath : clip.path;
-  const frontView = views.find((view) => view.path === activePath) || null;
-  const offset = shifts[activePath] ?? 0;
-  const screen = activePath !== clip.path ? { path: activePath, shift: offset } : null;
-  const timelineDuration = duration + offset;
-  const outEnd = Math.min(outPoint, timelineDuration);
-  const timelineLoaded = duration > 0 && Boolean(durations[clip.path] && durations[activePath]);
+  const isTrimmed = draft.sections.length > 1 || draft.sections[0].start > 0 || draft.sections[0].end !== null;
 
-  useTrackMix(
-    playerRef,
-    clip.path,
-    { mix: isSavedClip ? null : mix, offset, external: activePath !== clip.path },
-    volume,
-    isMuted
-  );
-
-  useEffect(() => {
-    switchingRef.current = false;
-    setFrontPath(multiScreen && homeView ? homeView.path : clip.path);
-  }, [hasViews, clip.path]);
+  function trim(index, edge, time, from = draft) {
+    updateDraft(() => changeParts(from, trimSection(from.sections, index, edge, time, duration), duration));
+  }
 
   function selectView(nextPath) {
-    if (nextPath === activePath) {
-      return;
-    }
-
-    const player = playerRef.current;
-    if (player?.element?.readyState > 0) {
-      switchingRef.current = true;
-      player.resumeAt(Math.max(0, player.element.currentTime + offset - (shifts[nextPath] ?? 0)), player.paused);
-    }
-    setFrontPath(nextPath);
+    const nextScreen = nextPath === playback.homePath ? null : nextPath;
+    updateDraft(({ sections }) => ({ sections: changeSection(sections, playheadPart.index, { screen: nextScreen }) }));
   }
 
-  function loadGroup(cancelledRef) {
-    window.clipx?.getClipGroup?.(clip.path)
-      .then((clipGroup) => {
-        if (!cancelledRef?.cancelled) {
-          setGroup(clipGroup);
-        }
-      })
-      .catch((error) => console.error("Failed to load the clip's group:", error));
+  function removeEdits() {
+    updateDraft(() => createEdit());
   }
-
-  useEffect(() => {
-    if (!group || typeof window.clipx?.onLocalClipIndexChanged !== "function") {
-      return undefined;
-    }
-
-    return window.clipx.onLocalClipIndexChanged((event) => {
-      if (event?.type === "removed" && event.clip?.path !== clip.path && group.files.some((file) => file.path === event.clip?.path)) {
-        if (event.clip.path === activePath) {
-          selectView(clip.path);
-        }
-        loadGroup();
-      }
-    });
-  }, [group, activePath, shifts]);
 
   useEffect(() => {
     if (clip?.name) {
@@ -203,63 +120,6 @@ export default function ClipEditor({
       setClipNameError("");
     }
   }, [clip]);
-
-  useEffect(() => {
-    const cancelledRef = { cancelled: false };
-    setGroup(null);
-    setTrackLevels({});
-    loadGroup(cancelledRef);
-
-    return () => {
-      cancelledRef.cancelled = true;
-    };
-  }, [clip.path]);
-
-  // When video loads
-  function handleLoadedMetadata(d) {
-    setDuration(d);
-    const video = playerRef.current?.element;
-    if (video?.videoWidth && video.videoHeight) {
-      setVideoRatio(video.videoWidth / video.videoHeight);
-    }
-    if (switchingRef.current) {
-      switchingRef.current = false;
-      return;
-    }
-    setInPoint(0);
-    setOutPoint(Infinity);
-  }
-
-  // When video plays
-  function handleTimeUpdate(time) {
-    setCurrentTime(time + offset);
-  }
-
-
-  // Seek video
-  function seek(time) {
-    playerRef.current?.seek(time - offset);
-  }
-
-  // In/out point shortcuts only — all playback keys are handled inside VideoPlayer
-  function handleKeyShortcut(e) {
-    if (e.key === "i") {
-      const newIn = Math.min(currentTime, outEnd - 0.1);
-      setInPoint(newIn);
-
-      if (playerRef.current?.currentTime + offset < newIn) {
-        seek(newIn);
-      }
-    }
-    if (e.key === "o") {
-      const newOut = Math.max(currentTime, inPoint + 0.1);
-      setOutPoint(newOut);
-
-      if (playerRef.current?.currentTime + offset > newOut) {
-        seek(newOut);
-      }
-    }
-  }
 
   useEffect(() => {
     let mounted = true;
@@ -299,24 +159,6 @@ export default function ClipEditor({
       mounted = false;
     };
   }, [clip, baseFolder]);
-
-  useEffect( () => {
-    async function loadClipData() {
-      if (!clip?.id) return;
-      if (!window.clipx?.getClipData) {
-        console.error("window.clipx.getClipData is not available (preload not wired?)");
-        return;
-      }
-      try {
-        const data = await window.clipx.getClipData(clip?.path);
-        setClipData(data);
-      } catch (err) {
-        console.error("Failed to load clip data:", err);
-      }
-    }
-
-    loadClipData();
-  }, [clip]);
 
   function getLinkedClip() {
     const request = isSavedClip ? window.clipx?.getOriginalClip?.(clip.path) : window.clipx?.getSavedClip?.(clip.path);
@@ -361,31 +203,36 @@ export default function ClipEditor({
         </button>
         <ScreenStage
           views={views}
-          frontPath={activePath}
+          frontPath={playheadPart.path}
           playerRef={playerRef}
-          ratio={videoRatio}
+          ratio={playback.videoRatio}
+          vertical={draft.vertical}
+          disabled={playback.inGap}
           onSelect={selectView}
         >
           <VideoPlayer
             ref={playerRef}
-            src={toClipxUrl(activePath)}
+            src={toClipxUrl(clip.path)}
             crossOrigin="anonymous"
-            poster={activePath === clip.path ? thumbSrc : undefined}
+            poster={playback.playerSections[0].path === clip.path ? thumbSrc : undefined}
             volume={volume}
             muted={isMuted}
-            startTime={inPoint - offset}
-            endTime={outPoint - offset}
+            sections={playback.playerSections}
             showSkipButtons
             onNextClip={onNextClip}
             onPrevClip={onPrevClip}
-            onLoadedMetadata={handleLoadedMetadata}
-            onTimeUpdate={handleTimeUpdate}
+            onPartChange={playback.handlePartChange}
+            onTimeUpdate={playback.handleTimeUpdate}
             onVolumeChange={({ volume: v, muted: m }) => {
               setVolume(v);
               setIsMuted(m);
             }}
-            onKeyDown={handleKeyShortcut}
-          />
+            onKeyDown={(e) => playback.handleKeyDown(e, trim)}
+          >
+            {draft.texts.length > 0 && (
+              <TextLayer texts={draft.texts} frame={playback.frame} currentTime={currentTime} getTime={playback.getFrameTime} />
+            )}
+          </VideoPlayer>
         </ScreenStage>
 
         <div className="clip-editor-title-row">
@@ -401,6 +248,24 @@ export default function ClipEditor({
             {clipName || "Untitled Clip"}
           </Typography>
           <div className="video-title-actions">
+            {!isSavedClip && hasEdits(draft) && (
+              <Tooltip title="Remove all edits">
+                <button type="button" className="video-action-button" aria-label="Remove all edits" onClick={removeEdits}>
+                  <RestartAltIcon />
+                </button>
+              </Tooltip>
+            )}
+            {!isSavedClip && (
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<MovieEditIcon />}
+                sx={{ flexShrink: 0 }}
+                onClick={onOpenEditor}
+              >
+                Open Editor
+              </Button>
+            )}
             {linkedClip && (
               <Button
                 variant="outlined"
@@ -433,30 +298,44 @@ export default function ClipEditor({
         </div>
 
 
-        {isSavedClip && clipData && (
-          <div className={"clip-info"}>
-            <div className="clip-info-game-row">
-              <img className="clip-info-game-image" src={`https:${clipData?.game?.image}`} />
-              <div className="clip-info-game-label">{clipData?.game?.label || "Unknown Game"}</div>
-            </div>
-            <div className="clip-info-date">{new Date(clipData?.createdAt).toLocaleString() || "Unknown Date"}</div>
+        <ClipInfo clip={clip} game={group?.manifest?.game} />
+
+        {!isSavedClip && (
+          <div className="audio-mixer">
+            <button
+              type="button"
+              className="audio-mixer-toggle"
+              onClick={() => setTimelineOpen((value) => !value)}
+              onPointerUp={() => document.activeElement?.blur()}
+              aria-expanded={timelineOpen}
+            >
+              <ContentCutIcon fontSize="small" />
+              <span>Timeline</span>
+              {isTrimmed && <span className="audio-mixer-badge">Trimmed</span>}
+              <ExpandMoreIcon fontSize="small" className={`audio-mixer-chevron ${timelineOpen ? "audio-mixer-chevron--open" : ""}`} />
+            </button>
+            {timelineOpen && (
+              <EditorTimeline
+                key={clip.path}
+                duration={duration}
+                currentTime={currentTime}
+                getTime={playback.getTime}
+                sections={playback.sections}
+                edit={draft}
+                onSeek={seek}
+                onTrim={trim}
+              />
+            )}
           </div>
         )}
 
-        {!isSavedClip && (
-          <EditorTimeline
-            duration={timelineDuration}
-            currentTime={currentTime}
-            inPoint={inPoint}
-            outPoint={outEnd}
-            onSeek={seek}
-            onSetIn={setInPoint}
-            onSetOut={setOutPoint}
-          />
-        )}
-
         {!isSavedClip && mixTracks.length > 0 && (
-          <AudioMixer tracks={mixTracks} levels={trackLevels} game={group?.manifest?.game} onChange={setTrackLevels} />
+          <AudioMixer
+            tracks={mixTracks}
+            levels={draft.levels}
+            game={group?.manifest?.game}
+            onChange={(update) => updateDraft(({ levels }) => ({ levels: typeof update === "function" ? update(levels) : update }))}
+          />
         )}
       </div>
 
@@ -468,9 +347,14 @@ export default function ClipEditor({
             mix={mix}
             screen={screen}
             target={multiScreen ? frontView : null}
-            start={Math.max(0, inPoint - offset)}
-            end={outEnd - offset}
+            mixedScreens={playback.mixedScreens}
+            vertical={draft.vertical}
+            texts={draft.texts}
+            frame={playback.frame}
+            sections={playback.fileSections}
             timelineLoaded={timelineLoaded}
+            details={draft.details}
+            onDetailsChange={updateDetails}
             session={authSession}
             onSaveQueueEvent={onSaveQueueEvent}
             onUploadQueueEvent={onUploadQueueEvent}
@@ -486,19 +370,13 @@ export default function ClipEditor({
   );
 }
 
-export function UploadMenu({clip, group, mix, screen, screens, target, start, end, timelineLoaded, onRefreshIndex, onSaveQueueEvent, onUploadQueueEvent, onDelete, uploading, saving, session}) {
+export function UploadMenu({clip, group, mix, screen, screens, target, mixedScreens = false, vertical = false, texts = [], frame, sections, timelineLoaded, details, onDetailsChange, onRefreshIndex, onSaveQueueEvent, onUploadQueueEvent, onDelete, uploading, saving, session}) {
   const [deleteAnchor, setDeleteAnchor] = useState(null);
-  const [tags, setTags] = useState([]);
-  const [friendsInClip, setFriendsInClip] = useState([]);
-  const [peopleInput, setPeopleInput] = useState('');
-  const [game, setGame] = useState(null);
-  const [clipTitle, setClipTitle] = useState("");
-  const [storedGamesLabels, setStoredGamesLabels] = useState([]);
-  const [visibility, setVisibility] = useState("public");
   const [friendsOptions, setFriendsOptions] = useState([]);
   const { ask, dialog } = useAskOnce();
   const userId = session?.user?.id;
-  const emptyRange = Boolean(screen) && timelineLoaded && end <= start;
+  const emptyRange = timelineLoaded && !sections.length;
+  const hasLayers = getShownTexts(texts, sections).length > 0;
 
   useEffect(() => {
     async function loadFriends() {
@@ -555,11 +433,14 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
   }, [userId]);
 
   const detected = group?.manifest?.game;
-  useEffect(() => {
-    setGame(detected?.id ? { id: detected.id, label: detected.label || detected.name, image: detected.image?.replace(/^https:/, "") || null } : null);
-  }, [clip.path, detected?.id]);
+  const detectedGame = useMemo(
+    () => (detected?.id ? { id: detected.id, label: detected.label || detected.name, image: detected.image?.replace(/^https:/, "") || null } : null),
+    [clip.path, detected?.id]
+  );
+  const { title: clipTitle, tags, visibility } = details;
+  const game = details.game === undefined ? detectedGame : details.game;
 
-  async function saveClip(clip, start, end, title, game, tags) {
+  async function saveClip(title) {
     if (!window?.clipx?.saveClip) {
       console.error("window.clipx.saveClip is not available (preload not wired?)");
       return;
@@ -567,16 +448,24 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
 
     const saveId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const displayName = title?.trim() || getEditableClipName(clip?.name) || "Untitled Clip";
-    onSaveQueueEvent?.({ type: "started", id: saveId, name: displayName, path: clip?.path });
+    let cancelled = false;
+    const cancel = () => {
+      cancelled = true;
+      window.clipx.cancelSave?.(saveId);
+    };
+    onSaveQueueEvent?.({ type: "started", id: saveId, name: displayName, path: clip?.path, cancel });
 
     try {
-      const response = await window.clipx.saveClip({clip, start, end, title, game, tags, mix, screen});
-      if (response === 200){
+      const layers = await drawLayers(texts, sections, frame);
+      if (cancelled) return;
+      const response = await window.clipx.saveClip({ id: saveId, clip, sections, vertical, layers, title, game, tags, mix });
+      if (response?.status === 200) {
         onSaveQueueEvent?.({ type: "success", id: saveId });
-        return;
+        return response;
       }
       onSaveQueueEvent?.({ type: "failed", id: saveId, error: response?.error || "Something went wrong saving this clip. Please try again." });
     } catch (err) {
+      if (cancelled) return;
       console.error("Failed to save clip:", err);
       const message = String(err?.message || "")
         .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, "")
@@ -602,7 +491,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
     });
   }
 
-  async function uploadClip(clip, start, end, title, game, tags) {
+  async function uploadClip(title) {
     if (!window?.clipx?.uploadClip) {
       console.error("window.clipx.uploadClip is not available (preload not wired?)");
       return;
@@ -643,9 +532,23 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
         return;
       }
 
-      if (saveCopy) saveClip(clip, start, end, displayName, game, tags);
+      let source = { clip, sections, vertical, mix };
+      let layers = [];
+      if (saveCopy) {
+        const saving = saveClip(displayName);
+        const saved = needsEncoding(sections, vertical, hasLayers) ? await saving : null;
+        if (cancelled) return;
+        if (saved) {
+          source = { clip: { ...clip, path: saved.path }, sections: [{ start: 0, end: saved.duration, at: 0 }], vertical: false, mix: null };
+        }
+      }
 
-      const response = await window.clipx.uploadClip({ id: uploadId, clip, start, end, title: displayName, game, tags, userId, mix, screen });
+      if (source.clip === clip) {
+        layers = await drawLayers(texts, sections, frame);
+        if (cancelled) return;
+      }
+
+      const response = await window.clipx.uploadClip({ ...source, layers, id: uploadId, title: displayName, game, tags, userId });
       if (response?.status === 200) {
         await paused;
         if (cancelled) {
@@ -724,7 +627,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
       <div className="upload-menu-header">
         <p className="eyebrow">Publish</p>
         <h4>Upload Details</h4>
-        {target && (
+        {target && !mixedScreens && (
           <span className="upload-menu-target" title="Save and Upload use this screen">
             <ScreenIcon view={target} />
             {target.label}
@@ -733,20 +636,20 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
       </div>
       <ClipDetailsFields
         title={clipTitle}
-        onTitleChange={setClipTitle}
+        onTitleChange={(title) => onDetailsChange({ title })}
         game={game}
-        onGameChange={setGame}
+        onGameChange={(nextGame) => onDetailsChange({ game: nextGame })}
         tags={tags}
-        onTagsChange={setTags}
+        onTagsChange={(nextTags) => onDetailsChange({ tags: nextTags })}
         visibility={visibility}
-        onVisibilityChange={setVisibility}
+        onVisibilityChange={(nextVisibility) => onDetailsChange({ visibility: nextVisibility })}
         friendsOptions={friendsOptions}
       />
       <div className="upload-menu-actions">
           {session && (
             <Button
               variant={"contained"}
-              onClick={() => {uploadClip(clip, start, end, clipTitle, game, tags)}}
+              onClick={() => uploadClip(clipTitle)}
               disabled={uploading || saving || emptyRange}
               loading={uploading}
               loadingPosition="start"
@@ -755,22 +658,24 @@ export function UploadMenu({clip, group, mix, screen, screens, target, start, en
           </Button>)}
         <Button
           variant={session ? "outlined" : "contained"}
-          onClick={() => {saveClip(clip, start, end, clipTitle, game, tags)}}
+          onClick={() => saveClip(clipTitle)}
           disabled={uploading || saving || emptyRange}
           loading={saving}
           loadingPosition="start"
         >
           {saving ? "Saving…" : "Save"}
         </Button>
-        <Button
-          variant={"contained"}
-          color={"error"}
-          endIcon={screens ? <ArrowDropDownIcon /> : undefined}
-          onClick={(e) => (screens ? setDeleteAnchor(e.currentTarget) : onDelete(null))}
-          disabled={uploading || saving}
-        >
-          Delete
-        </Button>
+        {onDelete && (
+          <Button
+            variant={"contained"}
+            color={"error"}
+            endIcon={screens ? <ArrowDropDownIcon /> : undefined}
+            onClick={(e) => (screens ? setDeleteAnchor(e.currentTarget) : onDelete(null))}
+            disabled={uploading || saving}
+          >
+            Delete
+          </Button>
+        )}
       </div>
       {emptyRange && <p className="upload-menu-note">This screen has no video in the trimmed part. Move the trim later or pick another screen.</p>}
       {dialog}
