@@ -8,9 +8,10 @@ import EditIcon from "@mui/icons-material/Edit";
 import FileOpenIcon from "@mui/icons-material/FileOpen";
 import FolderIcon from "@mui/icons-material/Folder";
 import LinkIcon from "@mui/icons-material/Link";
+import VideoLibraryIcon from "@mui/icons-material/VideoLibrary";
 import { copyText } from "../lib/clipboard.js";
 
-export default function ClipContextMenu({ position, onClose, onOpen, onOpenInExplorer, shareUrl, onDownload, onEdit, onRename, onDelete, disabled = false }) {
+export default function ClipContextMenu({ position, onClose, onOpen, onOpenInExplorer, onGoToUpload, shareUrl, onDownload, onEdit, onRename, onDelete, disabled = false }) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -50,6 +51,12 @@ export default function ClipContextMenu({ position, onClose, onOpen, onOpenInExp
         <MenuItem className="clip-context-menu-item" onClick={closeThen(onOpenInExplorer)}>
           <FolderIcon fontSize="small" />
           Open in Explorer
+        </MenuItem>
+      )}
+      {onGoToUpload && (
+        <MenuItem className="clip-context-menu-item" onClick={closeThen(onGoToUpload)}>
+          <VideoLibraryIcon fontSize="small" />
+          Go to upload
         </MenuItem>
       )}
 

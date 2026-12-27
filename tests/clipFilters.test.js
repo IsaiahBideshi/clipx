@@ -6,10 +6,10 @@ const sqlite = await import("node:sqlite").catch(() => null);
 
 const alex = { id: "alex-id", label: "Alex" };
 const clips = [
-  { path: "C:\\a", name: "banana.mp4", size: 300, createdAt: 5, gameName: "Rocket League", uploaded: true },
+  { path: "C:\\a", name: "banana.mp4", size: 300, createdAt: 5, gameName: "Rocket League", uploadId: "2" },
   { path: "C:\\b", name: "Apple 100%.mp4", size: 100, createdAt: 4, gameName: "Rocket League 2" },
   { path: "C:\\c", name: "apple_pie.mp4", size: 100, createdAt: 3, gameName: null, savedMetadata: { tags: [alex, "ace"] } },
-  { path: "C:\\d", name: "Cherry.mp4", size: 200, createdAt: 3, gameName: "Rocket League", savedMetadata: { tags: ["ace"], originalPath: "C:\\original" }, uploaded: true },
+  { path: "C:\\d", name: "Cherry.mp4", size: 200, createdAt: 3, gameName: "Rocket League", savedMetadata: { tags: ["ace"], originalPath: "C:\\original" }, uploadId: "3" },
   { path: "C:\\e", name: "banana.mp4", size: 100, createdAt: 1, gameName: null, savedMetadata: { tags: [] } },
   { path: "C:\\f", name: "Été 2.mp4", size: 50, createdAt: 0, gameName: null },
   { path: "C:\\g", name: "été 1.mp4", size: 40, createdAt: -1, gameName: null },

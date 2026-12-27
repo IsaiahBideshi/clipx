@@ -167,11 +167,10 @@ function rowToClip(row) {
     sessionId: row.session_id || null,
     gameName: row.game_name || null,
     isNew: Boolean(row.is_new),
-    uploaded: Boolean(
-      getDb()
-        .prepare("SELECT 1 FROM clip_uploads WHERE path IN (?, ?)")
-        .get(row.path, savedMetadata?.originalPath || null)
-    ),
+    uploadId: getDb()
+      .prepare("SELECT clip_id FROM clip_uploads WHERE path IN (?, ?) ORDER BY rowid DESC LIMIT 1")
+      .pluck()
+      .get(row.path, savedMetadata?.originalPath || null) || null,
   };
 }
 

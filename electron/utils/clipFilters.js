@@ -83,7 +83,7 @@ export function matchesClipFilter(clip, { name, game, uploaded, tags } = {}) {
   return (
     (!name || foldCase(clip.name).includes(foldCase(name))) &&
     (!game || clip.gameName === game) &&
-    (uploaded == null || Boolean(clip.uploaded) === uploaded) &&
+    (uploaded == null || Boolean(clip.uploadId) === uploaded) &&
     (!tags?.length || (clip.savedMetadata?.tags || []).some((tag) => tags.some((wanted) => getTagKey(wanted) === getTagKey(tag))))
   );
 }

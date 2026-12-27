@@ -110,7 +110,7 @@ function ClipCard({ clip, baseFolder, onClick, onContextMenuAction }) {
               <BookmarkIcon sx={{ fontSize: 16 }} />
             </span>
           )}
-          {clip.uploaded && (
+          {clip.uploadId && (
             <span className="clip-icon-badge" title="Uploaded to your Library">
               <CloudUploadIcon sx={{ fontSize: 16 }} />
             </span>
