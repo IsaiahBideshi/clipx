@@ -32,3 +32,16 @@ export function getMimeType(filePath) {
       return "application/octet-stream";
   }
 }
+
+const IMAGE_STARTS = [
+  { extension: ".png", start: "\x89PNG" },
+  { extension: ".jpg", start: "\xff\xd8\xff" },
+  { extension: ".gif", start: "GIF8" },
+  { extension: ".webp", start: "RIFF" },
+];
+
+export function getImageExtension(bytes) {
+  const start = String.fromCharCode(...bytes.subarray(0, 12));
+  const type = IMAGE_STARTS.find((image) => start.startsWith(image.start));
+  return !type || (type.extension === ".webp" && !start.endsWith("WEBP")) ? null : type.extension;
+}

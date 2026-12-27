@@ -3,7 +3,7 @@ import { Button, Slider, TextField, ToggleButton, ToggleButtonGroup } from "@mui
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import SubtitlesIcon from "@mui/icons-material/Subtitles";
 import TitleIcon from "@mui/icons-material/Title";
-import { TEXT_FONTS } from "../lib/texts.js";
+import { TEXT_FONTS, TEXT_SIZES } from "../lib/texts.js";
 
 const LOOKS = [
   { value: "outline", label: "Outline" },
@@ -72,8 +72,8 @@ export default function TextOptions({ item, inputRef, onAdd, onChange, onDelete 
           <h5>Size</h5>
           <Slider
             size="small"
-            min={3}
-            max={30}
+            min={TEXT_SIZES.text[0] * 100}
+            max={TEXT_SIZES.text[1] * 100}
             step={0.5}
             value={item.size * 100}
             aria-label="Text size"

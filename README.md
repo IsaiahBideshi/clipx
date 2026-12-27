@@ -27,6 +27,7 @@ If something goes wrong, click **Export logs** in Settings and attach the zip it
 - Slow down, speed up or mute any part.
 - Make a vertical 9:16 version and pick what stays in the picture.
 - Put text and subtitles on the video, with your choice of font, size, color and place.
+- Add images and GIFs, from your own files or by searching KLIPY.
 - Turn each app's audio and your mic up, down or off.
 - Clips of several screens show as one card. Save or upload any of them, or switch screens partway through.
 

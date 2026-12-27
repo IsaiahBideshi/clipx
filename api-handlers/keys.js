@@ -7,6 +7,7 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     const keys = {
       googleClientId: process.env.GOOGLE_CLIENT_ID || null,
+      klipyApiKey: process.env.KLIPY_API_KEY || null,
     }
     if (!keys.googleClientId) {
       return res.status(500).json({ data: null, error: 'Missing Google API keys in environment variables', ok: false })

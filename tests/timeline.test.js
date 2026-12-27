@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatTimecode, getFrameStep, getRulerStep, getRulerTicks, placeCutLabels, placeTrimLabels, snapTime } from "../src/lib/timeline.js";
+import { formatTimecode, getFrameStep, getRulerStep, getRulerTicks, placeCutLabels, placeGrabArea, placeTrimLabels, snapTime } from "../src/lib/timeline.js";
 
 test("formatTimecode rounds to tenths and carries into minutes and hours", () => {
   assert.equal(formatTimecode(0), "0:00.0");
@@ -46,6 +46,14 @@ test("trim labels stay inside the timeline and never overlap", () => {
 test("cut labels are left out when they'd cover another label", () => {
   const placed = placeCutLabels([100, 150, 400, 480], { start: 0, end: 500 }, 64);
   assert.deepEqual(placed, [{ index: 0, left: 68 }, { index: 2, left: 368 }]);
+});
+
+test("short bars get a wider area to grab that stays on the timeline", () => {
+  assert.equal(placeGrabArea(100, 32, 900), null);
+  assert.deepEqual(placeGrabArea(100, 4, 900), { left: -14, width: 32 });
+  assert.deepEqual(placeGrabArea(100, 20, 900), { left: -10, width: 40 });
+  assert.deepEqual(placeGrabArea(0, 4, 900), { left: 0, width: 32 });
+  assert.deepEqual(placeGrabArea(896, 4, 900), { left: -28, width: 32 });
 });
 
 test("getFrameStep moves one frame from anywhere in a frame, even right on its edge", () => {

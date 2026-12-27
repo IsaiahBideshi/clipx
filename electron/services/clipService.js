@@ -13,7 +13,7 @@ import { uploadClipFiles, deleteClipBlobs } from "../utils/clipUpload.js";
 import { getIndexedClipData, setIndexedClipMetadata, markIndexedClipMissing, getWatchedRootForPath, upsertIndexedClip, getCachedThumbnailPath, getClipGroup, forgetClip, moveClipReferences, getClipDraft, saveClipDraft, isIndexedClipNew, getLegacyClipDataPath } from "./clipIndexService.js";
 import { CLIP_MANIFEST_NAME, getManifestFile, keepManifestFile, removeManifestFile, renameManifestFile } from "../utils/clipManifest.js";
 import { renderClip, killOnAbort, lowerPriority } from "../utils/clipRender.js";
-import { arePicturesValid, areValidSections } from "../utils/clipSections.js";
+import { areLayersValid, areValidSections } from "../utils/clipSections.js";
 import { copyScreenAudio } from "../utils/screenAudio.js";
 import { getSupabaseAccessToken } from "../ipc/authStorage.js";
 
@@ -184,9 +184,9 @@ export async function saveClip(options, onProgress = () => {}, signal = null) {
   if (!areValidSections(options.sections)) {
     throw new TypeError("save-clip: Invalid sections");
   }
-  const pictures = options.pictures ?? [];
-  if (!arePicturesValid(pictures)) {
-    throw new TypeError("save-clip: Invalid pictures");
+  const layers = options.layers ?? [];
+  if (!areLayersValid(layers)) {
+    throw new TypeError("save-clip: Invalid layers");
   }
 
   const sections = resolveScreens(videoPath, options.sections);
@@ -207,7 +207,7 @@ export async function saveClip(options, onProgress = () => {}, signal = null) {
   let duration = 0;
   savingPaths.add(outputPath);
   try {
-    duration = await renderClip(videoPath, sections, partPath, { getInfo: getMediaInfo, mix: options.mix, vertical: options.vertical === true, pictures, signal, onProgress });
+    duration = await renderClip(videoPath, sections, partPath, { getInfo: getMediaInfo, mix: options.mix, vertical: options.vertical === true, layers, signal, onProgress });
     signal?.throwIfAborted();
     await renameWithRetry(partPath, outputPath);
   } catch (error) {
@@ -257,9 +257,9 @@ export async function uploadClip(app, options, onProgress = () => {}, signal = n
   if (!areValidSections(options.sections)) {
     throw new TypeError("upload-clip: Invalid sections");
   }
-  const pictures = options.pictures ?? [];
-  if (!arePicturesValid(pictures)) {
-    throw new TypeError("upload-clip: Invalid pictures");
+  const layers = options.layers ?? [];
+  if (!areLayersValid(layers)) {
+    throw new TypeError("upload-clip: Invalid layers");
   }
 
   const tempDir = path.join(app.getPath("temp"), "clipx", "uploads");
@@ -278,7 +278,7 @@ export async function uploadClip(app, options, onProgress = () => {}, signal = n
       getInfo: getMediaInfo,
       mix: options.mix,
       vertical: options.vertical === true,
-      pictures,
+      layers,
       signal,
       onProgress: (percent) => {
         encoded = true;

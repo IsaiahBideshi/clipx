@@ -120,6 +120,11 @@
   color: rgba(255, 255, 255, 0.6);
 }
 
+.part-options-error {
+  font-size: 0.8rem;
+  color: #ff9c9c;
+}
+
 .part-options-ends {
   display: flex;
   justify-content: space-between;
@@ -142,6 +147,51 @@
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
+}
+
+.image-options-heading {
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.image-options-heading .eyebrow {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-options-heading .MuiButton-root {
+  flex-shrink: 0;
+}
+
+.gif-search-results {
+  columns: 2;
+  column-gap: 6px;
+  margin-top: 10px;
+}
+
+.gif-search-results button {
+  display: block;
+  width: 100%;
+  margin: 0 0 6px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+}
+
+.gif-search-results button:hover,
+.gif-search-results button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.gif-search-results img {
+  display: block;
+  width: 100%;
 }
 
 .part-options .text-options-fonts {

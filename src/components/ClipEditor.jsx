@@ -13,7 +13,7 @@ import { useClipDraft } from "../lib/clipDraft.js";
 import { createEdit, hasEdits } from "../lib/clipEdit.js";
 import { useClipPlayback } from "../lib/clipPlayback.js";
 import { changeSection, trimSection } from "../lib/sections.js";
-import { changeParts, drawTextSpans, getTextSpans } from "../lib/texts.js";
+import { changeParts, drawLayers, getShownTexts } from "../lib/texts.js";
 import { needsEncoding } from "../../electron/utils/clipSections.js";
 import Button from '@mui/material/Button';
 import { supabase, getSession } from "../lib/supabase.js";
@@ -230,7 +230,7 @@ export default function ClipEditor({
             onKeyDown={(e) => playback.handleKeyDown(e, trim)}
           >
             {draft.texts.length > 0 && (
-              <TextLayer texts={draft.texts} frame={playback.frame} currentTime={currentTime} getTime={playback.getTime} />
+              <TextLayer texts={draft.texts} frame={playback.frame} currentTime={currentTime} getTime={playback.getFrameTime} />
             )}
           </VideoPlayer>
         </ScreenStage>
@@ -376,7 +376,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
   const { ask, dialog } = useAskOnce();
   const userId = session?.user?.id;
   const emptyRange = timelineLoaded && !sections.length;
-  const textSpans = getTextSpans(texts, sections);
+  const hasLayers = getShownTexts(texts, sections).length > 0;
 
   useEffect(() => {
     async function loadFriends() {
@@ -456,9 +456,9 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
     onSaveQueueEvent?.({ type: "started", id: saveId, name: displayName, path: clip?.path, cancel });
 
     try {
-      const pictures = await drawTextSpans(textSpans, frame);
+      const layers = await drawLayers(texts, sections, frame);
       if (cancelled) return;
-      const response = await window.clipx.saveClip({ id: saveId, clip, sections, vertical, pictures, title, game, tags, mix });
+      const response = await window.clipx.saveClip({ id: saveId, clip, sections, vertical, layers, title, game, tags, mix });
       if (response?.status === 200) {
         onSaveQueueEvent?.({ type: "success", id: saveId });
         return response;
@@ -533,10 +533,10 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
       }
 
       let source = { clip, sections, vertical, mix };
-      let pictures = [];
+      let layers = [];
       if (saveCopy) {
         const saving = saveClip(displayName);
-        const saved = needsEncoding(sections, vertical, textSpans.length > 0) ? await saving : null;
+        const saved = needsEncoding(sections, vertical, hasLayers) ? await saving : null;
         if (cancelled) return;
         if (saved) {
           source = { clip: { ...clip, path: saved.path }, sections: [{ start: 0, end: saved.duration, at: 0 }], vertical: false, mix: null };
@@ -544,11 +544,11 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
       }
 
       if (source.clip === clip) {
-        pictures = await drawTextSpans(textSpans, frame);
+        layers = await drawLayers(texts, sections, frame);
         if (cancelled) return;
       }
 
-      const response = await window.clipx.uploadClip({ ...source, pictures, id: uploadId, title: displayName, game, tags, userId });
+      const response = await window.clipx.uploadClip({ ...source, layers, id: uploadId, title: displayName, game, tags, userId });
       if (response?.status === 200) {
         await paused;
         if (cancelled) {

@@ -92,6 +92,7 @@
   height: 40px;
   margin-top: 5px;
   background: rgba(255, 255, 255, 0.06);
+  isolation: isolate;
 }
 
 .timeline-row {
@@ -99,15 +100,16 @@
   height: 24px;
   margin-top: 5px;
   background: rgba(255, 255, 255, 0.04);
+  isolation: isolate;
 }
 
 .timeline-text {
   --handle-color: #b79bff;
   position: absolute;
+  z-index: 1;
   box-sizing: border-box;
+  min-width: 3px;
   height: 100%;
-  padding: 0 16px;
-  overflow: hidden;
   border-radius: 6px;
   background: rgba(151, 117, 250, 0.42);
   box-shadow: inset 0 0 0 1px var(--handle-color);
@@ -119,12 +121,24 @@
   cursor: grab;
 }
 
+.timeline-text span {
+  position: absolute;
+  inset: 0 14px;
+  overflow: hidden;
+}
+
 .timeline-text--subtitle {
   --handle-color: #ffc46b;
   background: rgba(255, 178, 72, 0.36);
 }
 
+.timeline-text--image {
+  --handle-color: #6fd6a8;
+  background: rgba(64, 184, 131, 0.36);
+}
+
 .timeline-text--selected {
+  z-index: 2;
   box-shadow: inset 0 0 0 2px #f2f7ff;
 }
 
@@ -133,7 +147,7 @@
 }
 
 .timeline-text .timeline-handle {
-  width: min(9px, 34%);
+  width: 9px;
 }
 
 .timeline-text .timeline-handle::after {
@@ -150,7 +164,9 @@
 
 .timeline-range {
   position: absolute;
+  z-index: 1;
   box-sizing: border-box;
+  min-width: 3px;
   height: 100%;
   border-radius: 8px;
   background: linear-gradient(90deg, rgba(63, 231, 149, 0.42), rgba(68, 220, 214, 0.42));
@@ -166,6 +182,7 @@
 }
 
 .timeline-range--current {
+  z-index: 2;
   background: linear-gradient(90deg, rgba(63, 231, 149, 0.72), rgba(68, 220, 214, 0.72));
   box-shadow: inset 0 0 0 2px #f2f7ff;
 }
@@ -224,6 +241,52 @@
 .timeline-handle-out {
   right: 0;
   border-radius: 0 8px 8px 0;
+}
+
+.timeline-short {
+  border-radius: 2px;
+}
+
+.timeline-short:not(.timeline-text--selected, .timeline-range--current) {
+  z-index: 0;
+}
+
+.timeline-short:hover {
+  z-index: 3;
+}
+
+.timeline-short::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--grab-left);
+  width: var(--grab-width);
+}
+
+.timeline-short .timeline-handle {
+  width: 10px;
+}
+
+.timeline-short .timeline-handle-in {
+  left: var(--grab-left);
+}
+
+.timeline-short .timeline-handle-out {
+  right: auto;
+  left: calc(var(--grab-left) + var(--grab-width) - 10px);
+}
+
+.timeline-short .timeline-handle:not(:hover) {
+  background: rgba(15, 16, 21, 0.8);
+}
+
+.timeline-short .timeline-handle::after {
+  left: 4px;
+}
+
+.timeline-short .timeline-handle:not(:hover)::after {
+  background: var(--handle-color, #42e2b4);
 }
 
 .timeline-labels {

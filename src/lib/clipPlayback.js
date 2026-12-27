@@ -4,8 +4,8 @@ import { toClipxUrl, useTrackMix } from "./trackMix.js";
 import { getHomeView, getScreenViews } from "./screenLayout.js";
 import { buildMix, getMixTracks } from "../../electron/utils/audioMix.js";
 import { getManifestFile } from "../../electron/utils/clipManifest.js";
-import { getFrameSize } from "../../electron/utils/clipSections.js";
-import { CENTER_CROP, getSectionEnd, getTrimRange, locateTime, resolveSections, toFileSections } from "./sections.js";
+import { getFrameSize, joinSections } from "../../electron/utils/clipSections.js";
+import { CENTER_CROP, getFrameLength, getFrameTime, getSectionEnd, getTrimRange, locateTime, resolveSections, toFileSections } from "./sections.js";
 import { clamp, getFrameStep } from "./timeline.js";
 
 const DEFAULT_FRAME_RATE = 60;
@@ -73,6 +73,8 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, lev
       { start, end, at, speed, muted: silent, crop: vertical ? crop : CENTER_CROP, screen: getScreen({ path, offset }) }
     ))
     : [];
+
+  const frameParts = joinSections(fileSections);
 
   const follow = useTrackMix(
     clip.path,
@@ -150,6 +152,14 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, lev
 
   const getTime = useCallback(() => playerRef.current?.currentTime ?? null, [playerRef]);
 
+  function getRate({ screen }) {
+    return frameRatesRef.current[screen?.path ?? clip.path] ?? DEFAULT_FRAME_RATE;
+  }
+
+  function getSavedRate() {
+    return Math.max(...(frameParts.length ? frameParts : [{ screen: null }]).map(getRate));
+  }
+
   function seek(time) {
     playerRef.current?.seek(time);
   }
@@ -194,6 +204,8 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, lev
     videoRatio: frame.width / frame.height,
     currentTime,
     getTime,
+    getFrameTime: (time = getTime()) => (time === null ? null : getFrameTime(frameParts, time, getRate, getSavedRate())),
+    getFrameLength: (time) => getFrameLength(frameParts, time, getRate, getSavedRate()),
     duration,
     vertical,
     sections: usedPaths.length > 1 ? sections.map((part) => ({ ...part, label: getView(part.path)?.label })) : sections,

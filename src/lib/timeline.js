@@ -1,4 +1,6 @@
 const MIN_RULER_LABEL_GAP = 70;
+const HANDLE_WIDTH = 10;
+const MIN_MOVE_WIDTH = 12;
 
 const RULER_STEPS = [
   { step: 0.5, minor: 0.1 },
@@ -78,6 +80,15 @@ export function placeCutLabels(positions, trimLabels, labelWidth) {
     }
   });
   return placed;
+}
+
+export function placeGrabArea(left, length, width) {
+  if (length >= HANDLE_WIDTH * 2 + MIN_MOVE_WIDTH) {
+    return null;
+  }
+
+  const grabWidth = Math.max(length, MIN_MOVE_WIDTH) + HANDLE_WIDTH * 2;
+  return { left: clamp(left + (length - grabWidth) / 2, 0, Math.max(0, width - grabWidth)) - left, width: grabWidth };
 }
 
 export function getFrameStep(time, direction, frameRate) {

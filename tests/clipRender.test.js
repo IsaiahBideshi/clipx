@@ -8,6 +8,9 @@ import { promisify } from "node:util";
 import ffmpeg from "fluent-ffmpeg";
 import ffmpegPath from "ffmpeg-static";
 import { renderClip, renderClipSegment } from "../electron/utils/clipRender.js";
+import { getImageSpans } from "../src/lib/images.js";
+import { getFrameTime } from "../src/lib/sections.js";
+import { getVisibleTexts } from "../src/lib/texts.js";
 
 const run = promisify(execFile);
 ffmpeg.setFfmpegPath(ffmpegPath);
@@ -221,27 +224,91 @@ test("parts can switch between screens of different sizes and rates, also cut to
   assert.deepEqual(await getSilences(verticalPath), []);
 });
 
+async function drawPng(width, height, filter) {
+  const { stdout } = await run(
+    ffmpegPath,
+    ["-loglevel", "error", "-f", "lavfi", "-i", `color=black@0:size=${width}x${height},format=rgba,${filter}`, "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "-"],
+    { encoding: "buffer" },
+  );
+  return new Uint8Array(stdout);
+}
+
+async function getPointColors(filePath, x, y) {
+  const { stdout } = await run(
+    ffmpegPath,
+    ["-loglevel", "error", "-i", filePath, "-vf", `format=gbrp,crop=2:2:${x}:${y},scale=1:1`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+    { encoding: "buffer" },
+  );
+  return range(0, stdout.length / 3).map((index) => {
+    const channels = [...stdout.subarray(index * 3, index * 3 + 3)];
+    return Math.max(...channels) > 60 ? "rgb"[channels.indexOf(Math.max(...channels))] : "-";
+  }).join("");
+}
+
+test("images play over the video at their own place, with later ones in front", async () => {
+  const videoPath = path.join(dir, "black.mp4");
+  await run(ffmpegPath, ["-f", "lavfi", "-i", "color=black:size=640x360:rate=30:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", videoPath]);
+  const fill = (color) => drawPng(200, 100, `drawbox=color=${color}@1:t=fill:replace=1`);
+  const blank = await drawPng(200, 100, "null");
+  const loop = [{ length: 0.1, png: 1 }, { length: 0.2, png: 2 }];
+  const layers = [
+    { left: 100, top: 50, pngs: [blank, await fill("red"), await fill("lime")], spans: [{ length: 0.5, png: 0 }, ...loop, ...loop, ...loop, { length: 1, png: 0 }] },
+    { left: 200, top: 50, pngs: [blank, await fill("blue")], spans: [{ length: 1, png: 0 }, { length: 0.2, png: 1 }, { length: 1, png: 0 }] },
+  ];
+  const outputPath = path.join(dir, "images.mp4");
+  await renderClip(videoPath, [{ start: 0, end: 2, at: 0 }], outputPath, {
+    getInfo: async () => ({ frameRate: 30, width: 640, height: 360, bitrate: null, hasAudio: false }),
+    layers,
+  });
+
+  const gif = "rrrgggggg".repeat(3);
+  assert.equal(await getPointColors(outputPath, 150, 100), "-".repeat(15) + gif + "-".repeat(18));
+  assert.equal(await getPointColors(outputPath, 250, 100), "-".repeat(15) + gif.slice(0, 15) + "bbbbbb" + gif.slice(21) + "-".repeat(18));
+  assert.equal(await getPointColors(outputPath, 350, 100), "-".repeat(30) + "bbbbbb" + "-".repeat(24));
+  assert.equal(await getPointColors(outputPath, 150, 20), "-".repeat(60));
+});
+
+test("a one-frame image is saved on the same frame the preview shows it on", async () => {
+  const videoPath = path.join(dir, "still.mp4");
+  await run(ffmpegPath, ["-f", "lavfi", "-i", "color=black:size=320x180:rate=60:duration=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", videoPath]);
+  const parts = [{ start: 0.263, end: 0.911, at: 1, speed: 1 }, { start: 1.507, end: 2.2, at: 1.648, speed: 2 }, { start: 2.4, end: 2.71, at: 2.1, speed: 1 }];
+  const pngs = [await drawPng(320, 180, "null"), await drawPng(320, 180, "drawbox=color=red@1:t=fill:replace=1")];
+  const items = [1, 1.2041, 1.4175, 1.5, 1.7, 1.8312, 2.2, 2.41 - 1 / 60].map((at) => ({ kind: "image", at, length: 1 / 60 }));
+  const layers = items.map((item) => ({
+    left: 0,
+    top: 0,
+    pngs,
+    spans: getImageSpans(item, [{ end: Infinity }], 1, 2.41).map(({ length, frame }) => ({ length, png: frame === null ? 0 : 1 })),
+  }));
+  const outputPath = path.join(dir, "one-frame.mp4");
+  await renderClip(videoPath, parts, outputPath, { getInfo: async () => ({ frameRate: 60, width: 320, height: 180, bitrate: null, hasAudio: false }), layers });
+
+  const saved = await getPointColors(outputPath, 100, 100);
+  const show = (time) => (getVisibleTexts(items, getFrameTime(parts, time, () => 60, 60)).length ? "r" : "-");
+  const opened = range(15, 54).map((frame) => show(Math.max(1, 1 + (frame + 0.5) / 60 - 0.263)));
+  const ended = range(144, 162).map((frame) => show(2.1 + (frame + 0.5) / 60 - 2.4));
+  assert.equal(saved.slice(0, 39), opened.join(""));
+  assert.equal(saved.slice(-18), ended.join(""));
+  assert.deepEqual([saved.slice(0, 39), saved.slice(39, -18), saved.slice(-18)].map((frames) => frames.replaceAll("-", "").length >= 2), [true, true, true]);
+  assert.match(saved, /^r.*r$/);
+});
+
 test("text pictures cover the video for exactly their time, in both shapes", async () => {
   const videoPath = path.join(dir, "plain.mp4");
   await run(ffmpegPath, [
     "-f", "lavfi", "-i", "color=blue:size=640x360:rate=30:duration=4", "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", videoPath,
   ]);
-  const draw = async (name, filter) => {
-    const filePath = path.join(dir, name);
-    await run(ffmpegPath, ["-f", "lavfi", "-i", `color=black@0:size=1280x720,format=rgba,${filter}`, "-frames:v", "1", filePath]);
-    return new Uint8Array(await fs.promises.readFile(filePath));
-  };
-  const blank = await draw("blank.png", "null");
-  const leftHalf = await draw("left.png", "drawbox=w=640:h=720:color=red@1:t=fill:replace=1");
   const info = { frameRate: 30, width: 640, height: 360, bitrate: null, hasAudio: true };
-  const pictures = [{ length: 0.517, png: blank }, { length: 1, png: leftHalf }, { length: 1.483, png: blank }];
+  const spans = [{ length: 0.517, png: 0 }, { length: 1, png: 1 }, { length: 1.483, png: 0 }];
   const sections = [{ start: 0.5, end: 1.5, at: 0.5 }, { start: 2, end: 3, at: 2.5 }];
-  const existing = (await fs.promises.readdir(os.tmpdir())).filter((name) => name.startsWith("clipx-text-"));
+  const existing = (await fs.promises.readdir(os.tmpdir())).filter((name) => name.startsWith("clipx-layers-"));
 
   for (const vertical of [false, true]) {
     const outputPath = path.join(dir, `text-${vertical}.mp4`);
-    await renderClip(videoPath, sections, outputPath, { getInfo: async () => info, vertical, pictures });
+    const width = vertical ? 202 : 640;
+    const pngs = [await drawPng(width, 360, "null"), await drawPng(width, 360, `drawbox=w=${width / 2}:h=360:color=red@1:t=fill:replace=1`)];
+    await renderClip(videoPath, sections, outputPath, { getInfo: async () => info, vertical, layers: [{ left: 0, top: 0, pngs, spans }] });
     const lumas = await getFrames(outputPath);
     assert.equal(lumas.length, 90);
     const covered = lumas.flatMap((luma, index) => (luma > lumas[index < 30 || index >= 60 ? 0 : 59] + 3 ? [index] : []));
@@ -252,7 +319,7 @@ test("text pictures cover the video for exactly their time, in both shapes", asy
     assert.equal((await getColors(outputPath, 1.8)).left, "black");
   }
 
-  const left = (await fs.promises.readdir(os.tmpdir())).filter((name) => name.startsWith("clipx-text-") && !existing.includes(name));
+  const left = (await fs.promises.readdir(os.tmpdir())).filter((name) => name.startsWith("clipx-layers-") && !existing.includes(name));
   assert.deepEqual(left, []);
 });
 

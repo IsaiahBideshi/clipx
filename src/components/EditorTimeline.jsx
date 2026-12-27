@@ -4,7 +4,7 @@ import VolumeOffIcon from "@mui/icons-material/VolumeOff";
 import ZoomInIcon from "@mui/icons-material/ZoomIn";
 import ZoomOutIcon from "@mui/icons-material/ZoomOut";
 import { getSectionEnd, getTrimRange, locateTime, placeSection, snapSection } from "../lib/sections.js";
-import { clamp, formatTimecode, getRulerStep, getRulerTicks, placeCutLabels, placeTrimLabels, snapTime } from "../lib/timeline.js";
+import { clamp, formatTimecode, getRulerStep, getRulerTicks, placeCutLabels, placeGrabArea, placeTrimLabels, snapTime } from "../lib/timeline.js";
 import { getTextEnd, getTextRange, getTextRows } from "../lib/texts.js";
 import "./editortimeline.css";
 
@@ -59,7 +59,7 @@ function Playhead({ currentTime, getTime, scale, width, scrollRef, dragRef }) {
   );
 }
 
-export default function EditorTimeline({ duration, currentTime, sections, edit, texts = [], selected = null, selectedText = null, onSeek, onTrim, onMove, onSelect, onSelectText, onTextChange, getTime, children }) {
+export default function EditorTimeline({ duration, currentTime, sections, edit, texts = [], selected = null, selectedText = null, onSeek, onTrim, onMove, onSelect, onSelectText, onTextChange, onDropFiles, getTime, getFrameTime, getFrameLength, children }) {
   const scrollRef = useRef(null);
   const contentRef = useRef(null);
   const dragRef = useRef(null);
@@ -129,6 +129,12 @@ export default function EditorTimeline({ duration, currentTime, sections, edit, 
     return (x - contentRef.current.getBoundingClientRect().left) / scale;
   }
 
+  function getBar(at, length) {
+    const bar = { left: at * scale, width: length * scale };
+    const grab = placeGrabArea(bar.left, bar.width, width);
+    return { isShort: Boolean(grab), style: grab ? { ...bar, "--grab-left": `${grab.left}px`, "--grab-width": `${grab.width}px` } : bar };
+  }
+
   function scrub(time) {
     onSeek(clamp(time, start, Math.max(start, end - SCRUB_END_GAP)));
   }
@@ -190,9 +196,9 @@ export default function EditorTimeline({ duration, currentTime, sections, edit, 
       x: e.clientX,
       time: getPointerTime(e),
       others: item.kind === "subtitle" ? others.map(({ at, length }) => ({ at, start: 0, end: length })) : [],
-      range: getTextRange(texts, index, edge, total),
+      range: getTextRange(texts, index, edge, total, getFrameLength(item.at)),
       snapTargets: [
-        getTime?.() ?? currentTime,
+        getFrameTime() ?? currentTime,
         ...sections.flatMap((section) => [section.at, getSectionEnd(section)]),
         ...others.flatMap((other) => [other.at, getTextEnd(other)]),
       ],
@@ -312,6 +318,11 @@ export default function EditorTimeline({ duration, currentTime, sections, edit, 
           onPointerMove={handleDrag}
           onPointerUp={endDrag}
           onLostPointerCapture={endDrag}
+          onDrop={onDropFiles && ((e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onDropFiles([...e.dataTransfer.files], getPointerTime(e));
+          })}
         >
           <div className="timeline-ruler">
             {ticks.map(({ time, major }) => (
@@ -323,44 +334,55 @@ export default function EditorTimeline({ duration, currentTime, sections, edit, 
 
           {getTextRows(texts).map((row) => (
             <div key={`${row[0].item.kind}-${row[0].index}`} className="timeline-row">
-              {row.map(({ index, item }) => (
-                <div
-                  key={index}
-                  className={`timeline-text timeline-text--${item.kind} ${index === selectedText ? "timeline-text--selected" : ""}`}
-                  style={{ left: item.at * scale, width: item.length * scale }}
-                  title={item.text}
-                  onPointerDown={(e) => startTextDrag(e, "move", index)}
-                >
-                  <span>{item.text}</span>
-                  <div className="timeline-handle timeline-handle-in" onPointerDown={(e) => startTextDrag(e, "start", index)} />
-                  <div className="timeline-handle timeline-handle-out" onPointerDown={(e) => startTextDrag(e, "end", index)} />
-                </div>
-              ))}
+              {row.map(({ index, item }) => {
+                const { isShort, style } = getBar(item.at, item.length);
+                return (
+                  <div
+                    key={index}
+                    className={[
+                      `timeline-text timeline-text--${item.kind}`,
+                      isShort && "timeline-short",
+                      index === selectedText && "timeline-text--selected",
+                    ].filter(Boolean).join(" ")}
+                    style={style}
+                    title={item.text ?? item.name}
+                    onPointerDown={(e) => startTextDrag(e, "move", index)}
+                  >
+                    <span>{item.text ?? item.name}</span>
+                    <div className="timeline-handle timeline-handle-in" onPointerDown={(e) => startTextDrag(e, "start", index)} />
+                    <div className="timeline-handle timeline-handle-out" onPointerDown={(e) => startTextDrag(e, "end", index)} />
+                  </div>
+                );
+              })}
             </div>
           ))}
 
           <div className="timeline-track">
             <div className="timeline-black" style={{ left: start * scale, width: (end - start) * scale }} />
-            {sections.map((section, position) => (
-              <div
-                key={section.index}
-                className={[
-                  "timeline-range",
-                  sections.length > 1 && section.index === highlighted && "timeline-range--current",
-                  movable && "timeline-range--movable",
-                ].filter(Boolean).join(" ")}
-                style={{ left: section.at * scale, width: Math.max(0, getSectionEnd(section) - section.at) * scale }}
-                onPointerDown={movable ? (e) => startDrag(e, "move", position) : undefined}
-              >
-                <div className="timeline-range-marks">
-                  {section.speed !== undefined && section.speed !== 1 && <span>{section.speed}×</span>}
-                  {section.muted && <VolumeOffIcon titleAccess="Muted" />}
-                  {section.label && <span>{section.label}</span>}
+            {sections.map((section, position) => {
+              const { isShort, style } = getBar(section.at, Math.max(0, getSectionEnd(section) - section.at));
+              return (
+                <div
+                  key={section.index}
+                  className={[
+                    "timeline-range",
+                    isShort && "timeline-short",
+                    sections.length > 1 && section.index === highlighted && "timeline-range--current",
+                    movable && "timeline-range--movable",
+                  ].filter(Boolean).join(" ")}
+                  style={style}
+                  onPointerDown={movable ? (e) => startDrag(e, "move", position) : undefined}
+                >
+                  <div className="timeline-range-marks">
+                    {section.speed !== undefined && section.speed !== 1 && <span>{section.speed}×</span>}
+                    {section.muted && <VolumeOffIcon titleAccess="Muted" />}
+                    {section.label && <span>{section.label}</span>}
+                  </div>
+                  <div className="timeline-handle timeline-handle-in" title="Start (I)" onPointerDown={(e) => startDrag(e, "start", position)} />
+                  <div className="timeline-handle timeline-handle-out" title="End (O)" onPointerDown={(e) => startDrag(e, "end", position)} />
                 </div>
-                <div className="timeline-handle timeline-handle-in" title="Start (I)" onPointerDown={(e) => startDrag(e, "start", position)} />
-                <div className="timeline-handle timeline-handle-out" title="End (O)" onPointerDown={(e) => startDrag(e, "end", position)} />
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="timeline-labels">

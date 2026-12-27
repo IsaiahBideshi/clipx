@@ -1,7 +1,11 @@
+import { FRAME_MIDDLE_SECONDS } from "../../electron/utils/clipSections.js";
+import { getImageSpans, loadImage } from "./images.js";
 import { getSectionEnd, resolveSections } from "./sections.js";
 import { clamp } from "./timeline.js";
 
-export const MIN_TEXT_LENGTH = 0.2;
+const MIN_NEW_LENGTH = 0.2;
+const SHORT_TEXT_LENGTH = 0.05;
+export const TEXT_SIZES = { text: [0.03, 0.3], subtitle: [0.03, 0.3], image: [0.05, 2] };
 export const TEXT_FONTS = [
   { name: "Segoe UI", label: "Clean", weight: 700 },
   { name: "Arial Black", label: "Heavy", weight: 400 },
@@ -19,6 +23,7 @@ const LINE_HEIGHT = 1.25;
 const NEW_TEXTS = {
   text: { text: "Your text", x: 0.5, y: 0.5, size: 0.1, font: "Segoe UI", color: "#ffffff", look: "outline" },
   subtitle: { text: "Subtitle", x: 0.5, y: 0.88, size: 0.06, font: "Segoe UI", color: "#ffffff", look: "outline" },
+  image: { x: 0.5, y: 0.5, size: 0.5 },
 };
 
 export function getTextEnd({ at, length }) {
@@ -26,27 +31,29 @@ export function getTextEnd({ at, length }) {
 }
 
 export function getVisibleTexts(texts, time) {
-  return texts.filter((item) => time >= item.at && time < getTextEnd(item));
+  return texts
+    .filter((item) => time >= item.at - FRAME_MIDDLE_SECONDS && time < getTextEnd(item) - FRAME_MIDDLE_SECONDS)
+    .sort((a, b) => (b.kind === "image") - (a.kind === "image"));
 }
 
-export function addText(texts, kind, time, start, end) {
+export function addText(texts, kind, time, start, end, more = {}) {
   const latest = Math.max(start, end - DEFAULT_TEXT_LENGTH);
   const length = Math.min(DEFAULT_TEXT_LENGTH, end - start);
   const same = texts.filter((item) => item.kind === kind).sort((a, b) => a.at - b.at);
-  if (kind === "text" || !same.length) {
-    return [...texts, { kind, ...NEW_TEXTS[kind], at: clamp(time, start, latest), length }];
+  if (kind !== "subtitle" || !same.length) {
+    return [...texts, { kind, ...NEW_TEXTS[kind], ...more, at: clamp(time, start, latest), length }];
   }
 
   let at = Math.max(time, start);
   for (const item of same) {
-    if (item.at - at < MIN_TEXT_LENGTH && getTextEnd(item) > at) {
+    if (item.at - at < MIN_NEW_LENGTH && getTextEnd(item) > at) {
       at = getTextEnd(item);
     }
   }
-  if (end - at < MIN_TEXT_LENGTH) {
+  if (end - at < MIN_NEW_LENGTH) {
     at = latest;
   }
-  const room = [end, ...same.map((item) => item.at)].map((next) => next - at).filter((seconds) => seconds >= MIN_TEXT_LENGTH);
+  const room = [end, ...same.map((item) => item.at)].map((next) => next - at).filter((seconds) => seconds >= MIN_NEW_LENGTH);
   return [...texts, { ...same[0], text: NEW_TEXTS[kind].text, at, length: Math.min(length, ...room) }];
 }
 
@@ -61,19 +68,19 @@ export function changeText(texts, index, patch) {
   });
 }
 
-export function getTextRange(texts, index, edge, total) {
+export function getTextRange(texts, index, edge, total, minLength) {
   const item = texts[index];
   const others = item.kind === "subtitle" ? texts.filter((other) => other !== item && other.kind === item.kind) : [];
   if (edge === "start") {
-    const latest = getTextEnd(item) - MIN_TEXT_LENGTH;
+    const latest = getTextEnd(item) - minLength;
     return [Math.min(latest, Math.max(0, ...others.map(getTextEnd).filter((end) => end <= item.at + TOUCHING_SECONDS))), latest];
   }
-  const earliest = item.at + MIN_TEXT_LENGTH;
+  const earliest = item.at + minLength;
   return [earliest, Math.max(earliest, Math.min(total, ...others.map(({ at }) => at).filter((at) => at >= getTextEnd(item) - TOUCHING_SECONDS)))];
 }
 
 export function getTextRows(texts) {
-  return ["text", "subtitle"].flatMap((kind) => {
+  return ["text", "subtitle", "image"].flatMap((kind) => {
     const rows = [];
     texts.forEach((item, index) => {
       if (item.kind !== kind) {
@@ -99,7 +106,8 @@ function carryTexts(texts, before, after) {
       return item;
     }
     const at = to.at + (from.start + (item.at - from.at) * from.speed - to.start) / to.speed;
-    const length = getTextEnd(item) <= getSectionEnd(from) + TOUCHING_SECONDS ? (item.length * from.speed) / to.speed : item.length;
+    const scales = item.length > SHORT_TEXT_LENGTH && getTextEnd(item) <= getSectionEnd(from) + TOUCHING_SECONDS;
+    const length = scales ? (item.length * from.speed) / to.speed : item.length;
     return { ...item, at, length };
   });
 }
@@ -125,23 +133,35 @@ export function deletePart({ sections, texts }, next, index, duration) {
   return { sections: next, texts: carryTexts(kept, left, resolveSections(next, duration)) };
 }
 
-export function getTextSpans(texts, sections) {
+export function getShownTexts(texts, sections) {
   if (!sections.length) {
     return [];
   }
 
   const start = sections[0].at;
   const end = getSectionEnd(sections[sections.length - 1]);
-  const shown = texts.filter((item) => item.text.trim());
+  return texts.filter((item) => (
+    (item.kind === "image" || item.text.trim()) &&
+    Math.min(end, getTextEnd(item)) - Math.max(start, item.at) > TOUCHING_SECONDS
+  ));
+}
+
+export function getTextSpans(texts, sections) {
+  const shown = getShownTexts(texts, sections).filter(({ kind }) => kind !== "image");
+  if (!shown.length) {
+    return [];
+  }
+
+  const start = sections[0].at;
+  const end = getSectionEnd(sections[sections.length - 1]);
   const times = [start, end, ...shown.flatMap((item) => [item.at, getTextEnd(item)])]
     .filter((time) => time >= start && time <= end)
     .sort((a, b) => a - b)
     .filter((time, index, sorted) => index === 0 || time - sorted[index - 1] >= TOUCHING_SECONDS);
-  const spans = times.slice(1).map((time, index) => ({
+  return times.slice(1).map((time, index) => ({
     length: time - times[index],
     texts: getVisibleTexts(shown, (times[index] + time) / 2),
   }));
-  return spans.some((span) => span.texts.length) ? spans : [];
 }
 
 export function wrapText(text, maxWidth, measure) {
@@ -197,23 +217,40 @@ function layOutText(item, frame) {
   };
 }
 
+function layOutImage({ x, y, size, ratio }, frame) {
+  const { width, height } = getDrawingSize(frame);
+  const longest = size * SHORT_SIDE;
+  const box = ratio > 1 ? { width: longest, height: longest / ratio } : { width: longest * ratio, height: longest };
+  return { ...box, left: x * width - box.width / 2, top: y * height - box.height / 2 };
+}
+
 export function getTextBox(item, frame) {
   const { width, height } = getDrawingSize(frame);
-  const box = layOutText(item, frame);
+  const box = item.kind === "image" ? layOutImage(item, frame) : layOutText(item, frame);
   return { left: box.left / width, top: box.top / height, width: box.width / width, height: box.height / height };
 }
 
-export function drawTexts(canvas, texts, frame) {
+export function drawTexts(canvas, texts, frame, area = { left: 0, top: 0, width: 1, height: 1 }) {
   const context = canvas.getContext("2d");
   const { width, height } = getDrawingSize(frame);
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.clearRect(0, 0, canvas.width, canvas.height);
-  context.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+  const [scaleX, scaleY] = [canvas.width / area.width, canvas.height / area.height];
+  context.setTransform(scaleX / width, 0, 0, scaleY / height, -area.left * scaleX, -area.top * scaleY);
+  context.imageSmoothingQuality = "high";
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.lineJoin = "round";
 
   for (const item of texts) {
+    if (item.kind === "image") {
+      const box = layOutImage(item, frame);
+      if (item.picture) {
+        context.drawImage(item.picture, box.left, box.top, box.width, box.height);
+      }
+      continue;
+    }
+
     const { lines, size, font, left, top, ...box } = layOutText(item, frame);
     const contrast = isDark(item.color) ? "255, 255, 255" : "0, 0, 0";
     if (item.look === "box" && item.text.trim()) {
@@ -237,15 +274,54 @@ export function drawTexts(canvas, texts, frame) {
   }
 }
 
-export async function drawTextSpans(spans, frame) {
+async function toPng(canvas) {
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+function createCanvas(width, height) {
   const canvas = document.createElement("canvas");
-  canvas.width = frame.width;
-  canvas.height = frame.height;
-  const pictures = [];
-  for (const { length, texts } of spans) {
-    drawTexts(canvas, texts, frame);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-    pictures.push({ length, png: new Uint8Array(await blob.arrayBuffer()) });
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
+async function drawImageLayer(item, start, end, frame) {
+  const frames = await loadImage(item);
+  const box = getTextBox(item, frame);
+  const getEdges = (from, size, length) => [
+    clamp(Math.floor((from * length) / 2) * 2, 0, length - 2),
+    clamp(Math.ceil(((from + size) * length) / 2) * 2, 2, length),
+  ];
+  const [left, right] = getEdges(box.left, box.width, frame.width);
+  const [top, bottom] = getEdges(box.top, box.height, frame.height);
+  const canvas = createCanvas(right - left, bottom - top);
+  const area = { left: left / frame.width, top: top / frame.height, width: canvas.width / frame.width, height: canvas.height / frame.height };
+  const spans = getImageSpans(item, frames, start, end);
+  const used = [...new Set(spans.map((span) => span.frame))];
+  const pngs = [];
+  for (const index of used) {
+    drawTexts(canvas, [{ ...item, picture: frames[index]?.picture }], frame, area);
+    pngs.push(await toPng(canvas));
   }
-  return pictures;
+  return { left, top, pngs, spans: spans.map((span) => ({ length: span.length, png: used.indexOf(span.frame) })) };
+}
+
+async function drawTextLayer(spans, frame) {
+  const canvas = createCanvas(frame.width, frame.height);
+  const pngs = [];
+  for (const { texts } of spans) {
+    drawTexts(canvas, texts, frame);
+    pngs.push(await toPng(canvas));
+  }
+  return { left: 0, top: 0, pngs, spans: spans.map(({ length }, png) => ({ length, png })) };
+}
+
+export async function drawLayers(texts, sections, frame) {
+  const layers = [];
+  for (const item of getShownTexts(texts, sections).filter(({ kind }) => kind === "image")) {
+    layers.push(await drawImageLayer(item, sections[0].at, getSectionEnd(sections[sections.length - 1]), frame));
+  }
+  const spans = getTextSpans(texts, sections);
+  return spans.length ? [...layers, await drawTextLayer(spans, frame)] : layers;
 }

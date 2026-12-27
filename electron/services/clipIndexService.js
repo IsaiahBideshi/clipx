@@ -388,6 +388,10 @@ export function getClipDraft(clipPath) {
   return parseJson(getDb().prepare("SELECT draft_json FROM clip_drafts WHERE path = ?").pluck().get(normalizeStoredPath(clipPath)));
 }
 
+export function listClipDrafts() {
+  return getDb().prepare("SELECT draft_json FROM clip_drafts").pluck().all();
+}
+
 export function saveClipDraft(clipPath, draft) {
   const normalizedPath = normalizeStoredPath(clipPath);
   if (draft) {

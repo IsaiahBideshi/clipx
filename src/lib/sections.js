@@ -1,3 +1,4 @@
+import { getPartFrames } from "../../electron/utils/clipSections.js";
 import { clamp } from "./timeline.js";
 
 export const MIN_SECTION_LENGTH = 0.2;
@@ -37,6 +38,20 @@ export function locateTime(parts, time) {
   const position = found === -1 ? parts.length - 1 : found;
   const { start, end, at, speed = 1 } = parts[position];
   return { position, gap: position > 0 && time < at - TOUCHING_SECONDS, source: clamp(start + (time - at) * speed, start, end) };
+}
+
+export function getFrameTime(parts, time, getRate, frameRate) {
+  const { position, gap } = parts.length ? locateTime(parts, time) : { gap: true };
+  if (gap) {
+    return time;
+  }
+  const { getIndex, getMiddle } = getPartFrames(parts[position], getRate(parts[position]), frameRate);
+  return getMiddle(getIndex(time));
+}
+
+export function getFrameLength(parts, time, getRate, frameRate) {
+  const { position, gap } = parts.length ? locateTime(parts, time) : { gap: true };
+  return 1 / (gap ? frameRate : Math.min(frameRate, getRate(parts[position]) * parts[position].speed));
 }
 
 function getJoinedAfter(parts, position) {

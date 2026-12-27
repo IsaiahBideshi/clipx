@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { closeGap, deleteSection, moveSection, setSectionSpeed, splitSection, trimSection } from "../src/lib/sections.js";
-import { addText, changeParts, changeText, deletePart, getTextRange, getTextRows, getTextSpans, wrapText } from "../src/lib/texts.js";
+import { closeGap, deleteSection, getFrameLength, getFrameTime, moveSection, setSectionSpeed, splitSection, trimSection } from "../src/lib/sections.js";
+import { addText, changeParts, changeText, deletePart, getTextRange, getTextRows, getTextSpans, getVisibleTexts, wrapText } from "../src/lib/texts.js";
 
 const DURATION = 60;
 const whole = [{ start: 0, end: null, screen: null, moved: 0 }];
@@ -40,10 +40,10 @@ test("text that overlaps gets its own row, and subtitles stay below", () => {
 
 test("a subtitle's edges stop at its neighbours, text can overlap", () => {
   const texts = [subtitle(0, 4), subtitle(5), subtitle(10), text(1), text(2)];
-  assert.deepEqual(getTextRange(texts, 1, "start", DURATION), [4, 7.8]);
-  assert.deepEqual(getTextRange(texts, 1, "end", DURATION), [5.2, 10]);
-  assert.deepEqual(getTextRange(texts, 4, "start", DURATION), [0, 4.8]);
-  assert.deepEqual(getTextRange(texts, 4, "end", DURATION), [2.2, 60]);
+  assert.deepEqual(getTextRange(texts, 1, "start", DURATION, 0.2), [4, 7.8]);
+  assert.deepEqual(getTextRange(texts, 1, "end", DURATION, 0.2), [5.2, 10]);
+  assert.deepEqual(getTextRange(texts, 4, "start", DURATION, 0.2), [0, 4.8]);
+  assert.deepEqual(getTextRange(texts, 4, "end", DURATION, 0.2), [2.2, 60]);
 });
 
 test("text follows the part it starts on", () => {
@@ -56,6 +56,8 @@ test("text follows the part it starts on", () => {
 
   const slow = changeParts({ sections: whole, texts: [text(10)] }, setSectionSpeed(whole, 0, 0.5, DURATION), DURATION);
   assert.deepEqual(spots(slow.texts), [[20, 6]]);
+  const fast = changeParts({ sections: whole, texts: [text(10, 1 / 60)] }, setSectionSpeed(whole, 0, 4, DURATION), DURATION);
+  assert.deepEqual(spots(fast.texts), [[2.5, 1 / 60]]);
 });
 
 test("deleting a part takes its text along and shortens text that runs over it", () => {
@@ -66,6 +68,27 @@ test("deleting a part takes its text along and shortens text that runs over it",
   const spaced = moveSection(split, 2, 40);
   const closed = changeParts({ sections: spaced, texts: [text(32), text(45)] }, closeGap(spaced, 35, DURATION), DURATION);
   assert.deepEqual(spots(closed.texts), [[32, 3], [35, 3]]);
+});
+
+test("one-frame text shows on exactly one frame, wherever it starts and whatever the video rounds the time to", () => {
+  const part = { start: 8.0071, end: 12, at: 3, speed: 1 };
+  const getRate = () => 60;
+  const isShown = (item, time) => getVisibleTexts([item], getFrameTime([part], time, getRate, 60)).length === 1;
+  for (let at = 4; at < 4.04; at += 0.0007) {
+    const item = text(at, getFrameLength([part], at, getRate, 60));
+    const frames = Array.from({ length: 12 }, (_value, index) => part.at + (Math.floor(8.0071 * 60) + 55 + index) / 60 - part.start);
+    for (const place of [0.00001, 0.4, 0.9]) {
+      assert.equal(frames.filter((time) => isShown(item, time + place / 60)).length, 1, `${at} at ${place} of a frame`);
+    }
+  }
+
+  const here = getFrameTime([part], 5.123455, getRate, 60);
+  assert.ok(isShown(text(here, 1 / 60), 5.123455));
+  assert.ok(isShown(text(part.at, 1 / 60), part.at));
+  assert.ok(isShown(text(part.at + 3.9929 - 1 / 60, 1 / 60), 6.99));
+  assert.equal(getFrameTime([part, { ...part, at: 9 }], 8.5, getRate, 60), 8.5);
+  assert.equal(getFrameLength([{ ...part, speed: 0.5 }], 4, getRate, 60), 1 / 30);
+  assert.equal(getFrameLength([{ ...part, speed: 2 }], 4, getRate, 60), 1 / 60);
 });
 
 test("the export gets one picture for each change of text, over the clip's own range", () => {

@@ -173,6 +173,8 @@ contextBridge.exposeInMainWorld("clipx", {
   markLocalClipSeen: (clipPath) => ipcRenderer.invoke("local-clips:mark-seen", clipPath),
   getFrameRate: (clipPath) => ipcRenderer.invoke("local-clips:get-frame-rate", clipPath),
   getClipDraft: (clipPath) => ipcRenderer.invoke("local-clips:get-draft", clipPath),
+  saveClipImage: (bytes) => ipcRenderer.invoke("save-clip-image", bytes),
+  searchGifs: (query, page) => ipcRenderer.invoke("search-gifs", query, page),
   saveClipDraft: (clipPath, draft) => ipcRenderer.invoke("local-clips:save-draft", clipPath, draft),
   addClipUpload: (clipPath, clipId) => ipcRenderer.invoke("local-clips:add-upload", clipPath, clipId),
   removeClipUpload: (clipId) => ipcRenderer.invoke("local-clips:remove-upload", clipId),

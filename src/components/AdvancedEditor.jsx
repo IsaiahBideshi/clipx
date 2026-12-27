@@ -12,6 +12,7 @@ import AudioMixer from "./AudioMixer.jsx";
 import { getEditableClipName, UploadMenu } from "./ClipEditor.jsx";
 import ClipInfo from "./ClipInfo.jsx";
 import EditorTimeline from "./EditorTimeline.jsx";
+import ImageOptions from "./ImageOptions.jsx";
 import PartOptions from "./PartOptions.jsx";
 import ScreenStage from "./ScreenStage.jsx";
 import TextLayer from "./TextLayer.jsx";
@@ -21,9 +22,10 @@ import { createEdit, hasEdits, useEditHistory } from "../lib/clipEdit.js";
 import { useClipDraft } from "../lib/clipDraft.js";
 import { useClipPlayback } from "../lib/clipPlayback.js";
 import { isTextEntryActive } from "../lib/hotkeys.js";
+import { importImage } from "../lib/images.js";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
 import { changeSection, closeGap, deleteSection, getSectionEnd, locateTime, moveSection, resolveSections, setSectionSpeed, splitSection, trimSection } from "../lib/sections.js";
-import { addText, changeParts, changeText, deletePart, getTextEnd } from "../lib/texts.js";
+import { addText, changeParts, changeText, deletePart, getVisibleTexts } from "../lib/texts.js";
 import { clamp } from "../lib/timeline.js";
 import { toClipxUrl } from "../lib/trackMix.js";
 import "./advancededitor.css";
@@ -36,7 +38,9 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   const [tab, setTab] = useState("edit");
   const [selected, setSelected] = useState(null);
   const [selectedText, setSelectedText] = useState(null);
+  const [imageError, setImageError] = useState(null);
   const textInputRef = useRef(null);
+  const insertRef = useRef(null);
   const { volume, muted, setVolume, setMuted } = usePlayerPrefs();
   const { details, ...savedEdit } = draft;
   const { history, edit, change, undo, redo } = useEditHistory(savedEdit);
@@ -48,7 +52,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   const currentPart = playback.sections.find(({ index }) => index === selected) ?? (inGap ? null : playheadPart);
   let deleteTitle = "Split the clip to delete a part";
   if (currentText) {
-    deleteTitle = "Delete the selected text (Delete)";
+    deleteTitle = `Delete the selected ${currentText.kind === "image" ? "image" : "text"} (Delete)`;
   } else if (edit.sections.length > 1) {
     deleteTitle = inGap ? "Close this gap (Delete)" : "Delete the highlighted part (Delete)";
   }
@@ -57,14 +61,14 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
     setSelected(index);
     setSelectedText(null);
     if (index !== null) {
-      setTab((current) => (current === "text" ? "edit" : current));
+      setTab((current) => (current === "text" || current === "images" ? "edit" : current));
     }
   }
 
-  function selectText(index) {
+  function selectText(index, { kind } = edit.texts[index]) {
     setSelected(null);
     setSelectedText(index);
-    setTab("text");
+    setTab(kind === "image" ? "images" : "text");
   }
 
   function changeSections(next, from = edit) {
@@ -89,28 +93,51 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
     change((current) => ({ ...current, texts: changeText(current.texts, index, patch) }), step);
   }
 
-  function changeCurrentText(patch, step) {
-    const time = playback.getTime() ?? currentTime;
-    if (time < currentText.at || time >= getTextEnd(currentText)) {
-      seek(currentText.at);
+  function showText(item) {
+    const isShownAt = (time) => getVisibleTexts([item], time).length > 0;
+    if (!isShownAt(playback.getFrameTime() ?? currentTime)) {
+      const first = playback.getFrameTime(item.at);
+      seek(isShownAt(first) ? first : playback.getFrameTime(first + playback.getFrameLength(first)));
     }
+  }
+
+  function changeCurrentText(patch, step) {
+    showText(currentText);
     updateText(selectedText, patch, step);
   }
 
-  function insertText(kind) {
-    const time = playback.getTime() ?? currentTime;
+  function insert(kind, items = [{}], at = null) {
+    const time = playback.getFrameTime() ?? currentTime;
     const { sections } = playback;
-    const texts = addText(edit.texts, kind, time, sections[0].at, getSectionEnd(sections[sections.length - 1]));
+    const end = getSectionEnd(sections[sections.length - 1]);
+    const texts = items.reduce((list, item) => addText(list, kind, at ?? time, sections[0].at, end, item), edit.texts);
     const added = texts[texts.length - 1];
     playerRef.current?.pause();
     flushSync(() => {
       change((current) => ({ ...current, texts }));
-      selectText(texts.length - 1);
+      selectText(texts.length - 1, added);
     });
-    if (time < added.at || time >= getTextEnd(added)) {
-      seek(added.at);
+    showText(added);
+    textInputRef.current?.select();
+  }
+
+  async function addFiles(files, at) {
+    if (!files.length) {
+      return;
     }
-    textInputRef.current.select();
+
+    setImageError(null);
+    try {
+      const items = [];
+      for (const file of files) {
+        items.push(await importImage(file));
+      }
+      insertRef.current("image", items, at);
+    } catch (error) {
+      console.error("Failed to add an image:", error);
+      setImageError(error.message);
+      setTab("images");
+    }
   }
 
   function changePart(patch) {
@@ -181,7 +208,22 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
     step(history.future[0], redo);
   }
 
+  useEffect(() => {
+    insertRef.current = insert;
+  });
+
   useEffect(() => updateDraft(() => edit), [edit]);
+
+  useEffect(() => {
+    function onPaste(e) {
+      if (!isTextEntryActive(e)) {
+        addFiles([...e.clipboardData.files]);
+      }
+    }
+
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, []);
 
   useEffect(() => {
     function onKeyDown(e) {
@@ -212,7 +254,14 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   });
 
   return (
-    <div className="advanced-editor">
+    <div
+      className="advanced-editor"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        addFiles([...e.dataTransfer.files]);
+      }}
+    >
       <header className="advanced-editor-header">
         <Button variant="outlined" size="small" startIcon={<ArrowBackIcon />} sx={{ flexShrink: 0 }} onClick={onClose}>
           Back
@@ -277,7 +326,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
                   texts={edit.texts}
                   frame={playback.frame}
                   currentTime={currentTime}
-                  getTime={playback.getTime}
+                  getTime={playback.getFrameTime}
                   selected={selectedText}
                   onSelect={selectText}
                   onMove={updateText}
@@ -292,6 +341,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
           <Tabs value={tab} onChange={(_event, value) => setTab(value)} variant="fullWidth">
             <Tab label="Edit" value="edit" />
             <Tab label="Text" value="text" />
+            <Tab label="Images" value="images" />
             {mixTracks.length > 0 && <Tab label="Audio" value="audio" />}
             <Tab label="Publish" value="publish" />
           </Tabs>
@@ -308,9 +358,19 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
           )}
           {tab === "text" && (
             <TextOptions
-              item={currentText}
+              item={currentText?.kind === "image" ? null : currentText}
               inputRef={textInputRef}
-              onAdd={insertText}
+              onAdd={insert}
+              onChange={changeCurrentText}
+              onDelete={deleteCurrent}
+            />
+          )}
+          {tab === "images" && (
+            <ImageOptions
+              item={currentText?.kind === "image" ? currentText : null}
+              error={imageError}
+              onFiles={addFiles}
+              onAdd={({ src, name, ratio }) => insert("image", [{ src, name, ratio }])}
               onChange={changeCurrentText}
               onDelete={deleteCurrent}
             />
@@ -354,6 +414,8 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
         duration={duration}
         currentTime={currentTime}
         getTime={playback.getTime}
+        getFrameTime={playback.getFrameTime}
+        getFrameLength={playback.getFrameLength}
         sections={playback.sections}
         edit={edit}
         texts={edit.texts}
@@ -365,6 +427,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
         onSelect={selectPart}
         onSelectText={selectText}
         onTextChange={updateText}
+        onDropFiles={addFiles}
       >
         <Tooltip title="Split at the playhead (S)">
           <span>
@@ -375,7 +438,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
         </Tooltip>
         <Tooltip title={deleteTitle}>
           <span>
-            <IconButton size="small" aria-label={currentText ? "Delete text" : inGap ? "Close gap" : "Delete part"} disabled={!currentText && edit.sections.length < 2} onClick={deleteCurrent}>
+            <IconButton size="small" aria-label={currentText?.kind === "image" ? "Delete image" : currentText ? "Delete text" : inGap ? "Close gap" : "Delete part"} disabled={!currentText && edit.sections.length < 2} onClick={deleteCurrent}>
               <DeleteOutlineIcon fontSize="small" />
             </IconButton>
           </span>

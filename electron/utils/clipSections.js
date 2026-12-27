@@ -1,4 +1,5 @@
 const TOUCHING_SECONDS = 0.001;
+export const FRAME_MIDDLE_SECONDS = 0.0001;
 const DEFAULTS = { screen: null, speed: 1, muted: false, crop: 0.5 };
 const VERTICAL_RATIO = 9 / 16;
 const MIN_SPEED = 0.1;
@@ -30,15 +31,31 @@ export function joinSections(sections) {
   return joined;
 }
 
+export function getPartFrames({ start, end, at, speed = 1 }, fileRate, frameRate) {
+  const firstFrame = Math.floor(start * fileRate + 0.001);
+  const endFrame = Math.max(firstFrame + 1, Math.floor(end * fileRate + 0.001));
+  const count = Math.max(1, Math.round(((endFrame - firstFrame) / fileRate / speed) * frameRate));
+  const opening = at + (firstFrame / fileRate - start) / speed;
+  const partEnd = at + (end - start) / speed;
+  const getEdge = (index) => (index === 0 ? at : index === count ? partEnd : opening + index / frameRate);
+  return {
+    firstFrame,
+    endFrame,
+    count,
+    getIndex: (time) => Math.max(0, Math.min(count - 1, Math.floor((time - opening) * frameRate + 0.001))),
+    getMiddle: (index) => (getEdge(index) + getEdge(index + 1)) / 2,
+  };
+}
+
 export function getFrameSize(sizes, vertical = false) {
   const { width, height } = sizes.reduce((largest, size) => (size.width * size.height > largest.width * largest.height ? size : largest));
   const even = (value) => Math.floor(value / 2) * 2;
   return vertical ? { width: even(Math.min(width, height * VERTICAL_RATIO)), height: even(Math.min(height, width / VERTICAL_RATIO)) } : { width: even(width), height: even(height) };
 }
 
-export function needsEncoding(sections, vertical = false, hasPictures = false) {
+export function needsEncoding(sections, vertical = false, hasLayers = false) {
   const joined = joinSections(sections);
-  return vertical || hasPictures || joined.length > 1 || joined[0].speed !== 1;
+  return vertical || hasLayers || joined.length > 1 || joined[0].speed !== 1;
 }
 
 export function areValidSections(sections) {
@@ -61,6 +78,13 @@ export function areValidSections(sections) {
   );
 }
 
-export function arePicturesValid(pictures) {
-  return Array.isArray(pictures) && pictures.every(({ length, png }) => Number.isFinite(length) && length > 0 && png instanceof Uint8Array);
+export function areLayersValid(layers) {
+  return Array.isArray(layers) && layers.every(({ left, top, pngs, spans }) => (
+    [left, top].every(Number.isInteger) &&
+    Array.isArray(pngs) &&
+    pngs.every((png) => png instanceof Uint8Array) &&
+    Array.isArray(spans) &&
+    spans.length > 0 &&
+    spans.every(({ length, png }) => Number.isFinite(length) && length > 0 && Number.isInteger(png) && png >= 0 && png < pngs.length)
+  ));
 }
