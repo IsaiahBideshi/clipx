@@ -1,7 +1,7 @@
 import os from "node:os";
 import ffmpeg from "fluent-ffmpeg";
 import { buildAudioFilter, buildAudioOutputOptions, MIX_LIMITER } from "./audioMix.js";
-import { joinSections } from "./clipSections.js";
+import { getFrameSize, joinSections, needsEncoding } from "./clipSections.js";
 
 const DECODER_THREADS = 2;
 const JOIN_FADE_SECONDS = 0.005;
@@ -24,7 +24,7 @@ export function lowerPriority(command) {
   });
 }
 
-export async function renderClipSegment(videoPath, startTime, endTime, outputPath, mix = null, screen = null, signal = null) {
+export async function renderClipSegment(videoPath, startTime, endTime, outputPath, mix = null, screen = null, signal = null, muted = false) {
   await new Promise((resolve, reject) => {
     const command = killOnAbort(ffmpeg(videoPath), signal).setStartTime(startTime);
     if (screen) {
@@ -40,51 +40,101 @@ export async function renderClipSegment(videoPath, startTime, endTime, outputPat
       .setDuration(endTime - startTime)
       .output(outputPath)
       .format("mp4")
-      .outputOptions([...buildAudioOutputOptions(mix, screen ? 1 : 0), "-movflags +faststart"])
+      .outputOptions([...(muted ? ["-map", "0:v:0", "-c", "copy"] : buildAudioOutputOptions(mix, screen ? 1 : 0)), "-movflags +faststart"])
       .on("end", resolve)
       .on("error", reject)
       .run();
   });
 }
 
-function alignToFrames({ start, end, gap }, frameRate) {
-  if (!frameRate) {
-    return { from: start, to: end, length: end - start, gap };
+function alignToFrames({ start, end, gap, speed }, fileRate, frameRate) {
+  if (!fileRate) {
+    return { from: start, to: end, length: (end - start) / speed, gap };
   }
 
-  const firstFrame = Math.floor(start * frameRate + 0.001);
-  const endFrame = Math.max(firstFrame + 1, Math.floor(end * frameRate + 0.001));
+  const firstFrame = Math.floor(start * fileRate + 0.001);
+  const endFrame = Math.max(firstFrame + 1, Math.floor(end * fileRate + 0.001));
   return {
-    from: Math.max(0, (firstFrame - 0.25) / frameRate),
-    to: (endFrame - 0.25) / frameRate,
-    length: (endFrame - firstFrame) / frameRate,
+    from: Math.max(0, (firstFrame - 0.25) / fileRate),
+    to: (endFrame - 0.25) / fileRate,
+    length: Math.max(1, Math.round(((endFrame - firstFrame) / fileRate / speed) * frameRate)) / frameRate,
     gap: Math.round(gap * frameRate) / frameRate,
   };
+}
+
+function getExactRate(frameRate) {
+  const whole = Math.round(frameRate * 1.001);
+  return Math.abs(whole / 1.001 - frameRate) < 0.01 ? `${whole * 1000}/1001` : frameRate;
+}
+
+function buildFrameFilters(frame, { crop }, vertical) {
+  const size = `${frame.width}:${frame.height}`;
+  return vertical
+    ? [`scale=${size}:force_original_aspect_ratio=increase`, `crop=${size}:(iw-ow)*${crop}:(ih-oh)/2`, "setsar=1"]
+    : [`scale=${size}:force_original_aspect_ratio=decrease`, `pad=${size}:(ow-iw)/2:(oh-ih)/2`, "setsar=1"];
+}
+
+function buildTempoFilters(speed) {
+  const filters = [];
+  let left = speed;
+  while (left > 2 || left < 0.5) {
+    const step = left > 2 ? 2 : 0.5;
+    filters.push(`atempo=${step}`);
+    left /= step;
+  }
+  return left === 1 ? filters : [...filters, `atempo=${left}`];
 }
 
 function parseTimemark(timemark) {
   return String(timemark).split(":").reduce((total, part) => total * 60 + Number(part), 0);
 }
 
-async function renderSections(videoPath, sections, outputPath, { info, mix, screen, signal, onProgress }) {
-  const parts = sections.map((section) => alignToFrames(section, info.frameRate));
+async function renderSections(clipPath, sections, outputPath, { getInfo, mix, vertical, signal, onProgress }) {
+  const videoPaths = [...new Set(sections.map(({ screen }) => screen?.path ?? clipPath))];
+  const infos = new Map(await Promise.all([...new Set([clipPath, ...videoPaths])].map(async (filePath) => [filePath, await getInfo(filePath)])));
+  const videos = videoPaths.map((filePath) => infos.get(filePath));
+  const { hasAudio } = infos.get(clipPath);
+  const frameRate = videos.every((info) => info.frameRate) ? Math.max(...videos.map((info) => info.frameRate)) : null;
+  const changesRate = Boolean(frameRate) && (sections.some(({ speed }) => speed !== 1) || videos.some((info) => info.frameRate !== frameRate));
+  const bitrate = Math.max(...videos.map((info) => info.bitrate ?? 0));
+  const frame = videos.every((info) => info.width && info.height) ? getFrameSize(videos, vertical) : null;
+  if (vertical && !frame) {
+    throw new Error("Couldn't read the size of this clip's video.");
+  }
+
+  const parts = sections.map((section) => {
+    const info = infos.get(section.screen?.path ?? clipPath);
+    return { ...section, info, ...alignToFrames(section, frameRate && info.frameRate, frameRate) };
+  });
   const duration = parts.reduce((total, { length, gap }) => total + length + gap, 0);
   const command = lowerPriority(killOnAbort(ffmpeg(), signal));
   const filters = [];
+  let inputs = 0;
 
-  parts.forEach(({ from, to, length, gap }, index) => {
+  parts.forEach((part, index) => {
+    const { from, to, length, gap, speed, muted, screen, info } = part;
     const read = [`-t ${(to - from).toFixed(6)}`, `-threads ${DECODER_THREADS}`];
-    command.input(videoPath).inputOptions([`-ss ${from.toFixed(6)}`, ...read]);
-    if (screen) {
-      command.input(screen.audioPath).inputOptions([`-ss ${Math.max(0, from + screen.shift).toFixed(6)}`, ...read, "-vn"]);
-    }
+    const videoInput = inputs++;
+    command.input(screen?.path ?? clipPath).inputOptions([`-ss ${from.toFixed(6)}`, ...read]);
 
-    const videoInput = screen ? index * 2 : index;
-    filters.push(`[${videoInput}:v:0]setpts=PTS-STARTPTS${gap ? `,tpad=stop_duration=${gap.toFixed(6)}:color=black` : ""}[v${index}]`);
-    if (info.hasAudio) {
+    const video = [
+      speed === 1 ? "setpts=PTS-STARTPTS" : `setpts=(PTS-STARTPTS)/${speed}`,
+      ...(frame && (vertical || info.width !== frame.width || info.height !== frame.height) ? buildFrameFilters(frame, part, vertical) : []),
+      ...(changesRate ? [`fps=${getExactRate(frameRate)}`, "tpad=stop=2:stop_mode=clone", `trim=end_frame=${Math.round(length * frameRate)}`] : []),
+      ...(gap ? [`tpad=stop_duration=${gap.toFixed(6)}:color=black`] : []),
+    ];
+    filters.push(`[${videoInput}:v:0]${video.join(",")}[v${index}]`);
+
+    if (hasAudio) {
+      const audioInput = screen ? inputs++ : videoInput;
+      if (screen) {
+        command.input(clipPath).inputOptions([`-ss ${Math.max(0, from + screen.shift).toFixed(6)}`, ...read, "-vn"]);
+      }
       const chain = [
-        buildAudioFilter(mix, screen ? videoInput + 1 : videoInput, `s${index}t`),
+        buildAudioFilter(mix, audioInput, `s${index}t`),
         "aresample=async=1:first_pts=0",
+        ...buildTempoFilters(speed),
+        muted && "volume=0",
         "apad",
         `atrim=duration=${(length + gap).toFixed(6)}`,
         index > 0 && `afade=t=in:d=${JOIN_FADE_SECONDS}`,
@@ -94,9 +144,9 @@ async function renderSections(videoPath, sections, outputPath, { info, mix, scre
     }
   });
 
-  const labels = parts.map((_part, index) => (info.hasAudio ? `[v${index}][a${index}]` : `[v${index}]`)).join("");
-  filters.push(`${labels}concat=n=${parts.length}:v=1:a=${info.hasAudio ? "1[video][joined]" : "0[video]"}`);
-  if (info.hasAudio) {
+  const labels = parts.map((_part, index) => (hasAudio ? `[v${index}][a${index}]` : `[v${index}]`)).join("");
+  filters.push(`${labels}concat=n=${parts.length}:v=1:a=${hasAudio ? "1[video][joined]" : "0[video]"}`);
+  if (hasAudio) {
     filters.push(`[joined]${mix ? MIX_LIMITER : "anull"}[audio]`);
   }
 
@@ -108,11 +158,11 @@ async function renderSections(videoPath, sections, outputPath, { info, mix, scre
       .format("mp4")
       .outputOptions([
         "-map [video]",
-        ...(info.hasAudio ? ["-map [audio]", "-c:a aac", "-b:a 192k"] : []),
+        ...(hasAudio ? ["-map [audio]", "-c:a aac", "-b:a 192k"] : []),
         "-c:v libx264",
         "-preset veryfast",
         "-crf 18",
-        ...(info.bitrate ? [`-maxrate ${info.bitrate}`, `-bufsize ${info.bitrate * 2}`] : []),
+        ...(bitrate ? [`-maxrate ${bitrate}`, `-bufsize ${bitrate * 2}`] : []),
         "-force_key_frames expr:gte(t,n_forced*2)",
         "-pix_fmt yuv420p",
         "-movflags +faststart",
@@ -131,20 +181,22 @@ async function renderSections(videoPath, sections, outputPath, { info, mix, scre
   return duration;
 }
 
-export async function renderClip(videoPath, sections, outputPath, { getInfo, mix = null, screen = null, signal = null, onProgress = () => {} }) {
+export async function renderClip(clipPath, sections, outputPath, { getInfo, mix = null, vertical = false, signal = null, onProgress = () => {} }) {
   const joined = joinSections(sections);
-  if (joined.length === 1) {
-    const [{ start, end }] = joined;
-    await renderClipSegment(videoPath, start, end, outputPath, mix, screen, signal);
-    return end - start;
+  if (needsEncoding(sections, vertical)) {
+    return renderSections(clipPath, joined, outputPath, { getInfo, mix, vertical, signal, onProgress });
   }
 
-  const [video, audio] = await Promise.all([getInfo(videoPath), screen ? getInfo(screen.audioPath) : null]);
-  return renderSections(videoPath, joined, outputPath, {
-    info: { ...video, hasAudio: (audio || video).hasAudio },
+  const [{ start, end, screen, muted }] = joined;
+  await renderClipSegment(
+    screen?.path ?? clipPath,
+    start,
+    end,
+    outputPath,
     mix,
-    screen,
+    screen && { audioPath: clipPath, shift: screen.shift },
     signal,
-    onProgress,
-  });
+    muted
+  );
+  return end - start;
 }

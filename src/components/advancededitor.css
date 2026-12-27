@@ -93,6 +93,37 @@
   text-transform: none;
 }
 
+.part-options h5 {
+  margin: 14px 0 6px;
+  font-size: 0.85rem;
+  color: #f7f8ff;
+}
+
+.part-options h5 + .MuiSlider-root {
+  width: calc(100% - 16px);
+  margin: 0 8px;
+}
+
+.part-options .MuiToggleButton-root {
+  padding: 5px 2px;
+  text-transform: none;
+}
+
+.part-options .MuiToggleButtonGroup-root + .eyebrow {
+  margin-top: 26px;
+}
+
+.part-options-note,
+.part-options-ends {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.part-options-ends {
+  display: flex;
+  justify-content: space-between;
+}
+
 .advanced-editor-panel .audio-mixer {
   width: 100%;
   margin: 0;

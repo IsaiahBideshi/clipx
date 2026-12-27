@@ -120,6 +120,26 @@
   box-shadow: inset 0 0 0 2px #f2f7ff;
 }
 
+.timeline-range-marks {
+  position: absolute;
+  inset: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: safe center;
+  gap: 6px;
+  overflow: hidden;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #f2f7ff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.timeline-range-marks svg {
+  font-size: 1rem;
+}
+
 .timeline-handle {
   position: absolute;
   top: 0;

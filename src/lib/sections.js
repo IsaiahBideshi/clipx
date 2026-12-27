@@ -1,23 +1,33 @@
 import { clamp } from "./timeline.js";
 
 export const MIN_SECTION_LENGTH = 0.2;
+export const CENTER_CROP = 0.5;
 const TOUCHING_SECONDS = 0.001;
 
-export function getSectionEnd({ start, end, at }) {
-  return at + end - start;
+export function getSectionEnd({ start, end, at, speed = 1 }) {
+  return at + (end - start) / speed;
 }
 
 export function resolveSections(sections, duration) {
   return sections
-    .map(({ start, end, screen, moved = 0 }, index) => ({ index, start, end: Math.min(end ?? duration, duration), screen, at: start + moved }))
+    .map(({ start, end, screen = null, moved = 0, speed = 1, muted = false, crop = CENTER_CROP }, index) => ({
+      index,
+      start,
+      end: Math.min(end ?? duration, duration),
+      at: sections.length > 1 ? start + moved : start / speed,
+      screen,
+      speed,
+      muted,
+      crop,
+    }))
     .sort((a, b) => a.at - b.at);
 }
 
-export function toFileSections(parts, offset) {
+export function toFileSections(parts) {
   return parts
-    .map(({ start, end, at }) => {
-      const missing = Math.max(0, offset - start);
-      return { start: start + missing - offset, end: end - offset, at: at + missing };
+    .map((part) => {
+      const missing = Math.max(0, part.offset - part.start);
+      return { ...part, start: part.start + missing - part.offset, end: part.end - part.offset, at: part.at + missing / part.speed };
     })
     .filter(({ start, end }) => end > start);
 }
@@ -25,18 +35,31 @@ export function toFileSections(parts, offset) {
 export function locateTime(parts, time) {
   const found = parts.findIndex((part) => time < getSectionEnd(part));
   const position = found === -1 ? parts.length - 1 : found;
-  const { start, end, at } = parts[position];
-  return { position, gap: position > 0 && time < at - TOUCHING_SECONDS, source: clamp(start + time - at, start, end) };
+  const { start, end, at, speed = 1 } = parts[position];
+  return { position, gap: position > 0 && time < at - TOUCHING_SECONDS, source: clamp(start + (time - at) * speed, start, end) };
+}
+
+export function getJoinedAfter(parts, position) {
+  let last = position;
+  while (last + 1 < parts.length && parts[last + 1].at - getSectionEnd(parts[last]) < TOUCHING_SECONDS) {
+    last += 1;
+  }
+  return parts.slice(position + 1, last + 1);
 }
 
 export function getTrimRange(parts, position, edge, duration, minLength = MIN_SECTION_LENGTH) {
   const part = parts[position];
+  const { speed = 1 } = part;
   if (edge === "start") {
-    const min = Math.max(position ? getSectionEnd(parts[position - 1]) : 0, part.at - part.start);
+    const min = Math.max(position ? getSectionEnd(parts[position - 1]) : 0, part.at - part.start / speed);
     return [min, Math.max(min, getSectionEnd(part) - minLength)];
   }
 
-  const max = Math.min(parts[position + 1]?.at ?? Infinity, duration + part.at - part.start);
+  const joined = getJoinedAfter(parts, position);
+  const lastJoined = joined.at(-1) ?? part;
+  const room = (parts[position + joined.length + 1]?.at ?? Infinity) - getSectionEnd(lastJoined);
+  const sourceEnd = joined.length && joined[0].start >= part.end - TOUCHING_SECONDS ? joined[0].start : duration;
+  const max = Math.min(getSectionEnd(part) + room, part.at + (sourceEnd - part.start) / speed);
   return [Math.min(max, part.at + minLength), max];
 }
 
@@ -59,29 +82,44 @@ export function snapSection(at, length, targets, distance) {
   return Math.abs(nearest) <= distance ? at + nearest : at;
 }
 
-export function trimSection(sections, index, edge, time, duration) {
-  return sections.map((section, position) => {
-    if (position !== index) {
-      return section;
-    }
+export function changeSection(sections, index, patch) {
+  return sections.map((section, position) => (position === index ? { ...section, ...patch } : section));
+}
 
-    const value = time - (section.moved ?? 0);
-    return { ...section, [edge]: edge === "end" && value >= duration - TOUCHING_SECONDS ? null : value };
+export function trimSection(sections, index, edge, time, duration, joined = null) {
+  const parts = resolveSections(sections, duration);
+  const position = parts.findIndex((part) => part.index === index);
+  const part = parts[position];
+  const source = part.start + (time - part.at) * part.speed;
+  if (edge === "start") {
+    return changeSection(sections, index, { start: source, moved: sections.length > 1 ? time - source : 0 });
+  }
+
+  const following = joined ?? getJoinedAfter(parts, position).map((next) => next.index);
+  return sections.map((section, i) => {
+    if (i === index) {
+      return { ...section, end: source >= duration - TOUCHING_SECONDS ? null : source };
+    }
+    return following.includes(i) ? { ...section, moved: (section.moved ?? 0) + time - getSectionEnd(part) } : section;
   });
 }
 
 export function moveSection(sections, index, at) {
-  return sections.map((section, position) => (position === index ? { ...section, moved: at - section.start } : section));
+  return changeSection(sections, index, { moved: at - sections[index].start });
 }
 
 export function splitSection(sections, time, duration) {
   const parts = resolveSections(sections, duration);
   const { position, gap, source } = locateTime(parts, time);
-  const { index, start, end } = parts[position];
-  if (gap || source - start < MIN_SECTION_LENGTH || end - source < MIN_SECTION_LENGTH) {
+  const part = parts[position];
+  if (gap || time - part.at < MIN_SECTION_LENGTH || getSectionEnd(part) - time < MIN_SECTION_LENGTH) {
     return sections;
   }
-  return sections.flatMap((section, i) => (i === index ? [{ ...section, end: source }, { ...section, start: source }] : [section]));
+  return sections.flatMap((section, index) => (
+    index === part.index
+      ? [{ ...section, end: source, moved: part.at - part.start }, { ...section, start: source, moved: time - source }]
+      : [section]
+  ));
 }
 
 function closeUp(sections, from, seconds) {
@@ -91,6 +129,15 @@ function closeUp(sections, from, seconds) {
   });
 }
 
+export function setSectionSpeed(sections, index, speed, duration) {
+  const parts = resolveSections(sections, duration);
+  const position = parts.findIndex((part) => part.index === index);
+  const part = parts[position];
+  const next = parts[position + 1];
+  const saved = getSectionEnd(part) - getSectionEnd({ ...part, speed });
+  return changeSection(next ? closeUp(sections, next.at, saved) : sections, index, { speed });
+}
+
 export function deleteSection(sections, index, duration) {
   if (sections.length < 2) {
     return sections;
@@ -98,9 +145,9 @@ export function deleteSection(sections, index, duration) {
 
   const parts = resolveSections(sections, duration);
   const position = parts.findIndex((part) => part.index === index);
-  const { start, end } = parts[position];
+  const part = parts[position];
   const next = parts[position + 1];
-  const closed = position > 0 && next ? closeUp(sections, next.at, end - start) : sections;
+  const closed = position > 0 && next ? closeUp(sections, next.at, getSectionEnd(part) - part.at) : sections;
   const left = closed.filter((_section, i) => i !== index);
   return left.length === 1 ? [{ ...left[0], moved: 0 }] : left;
 }

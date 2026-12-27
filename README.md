@@ -24,8 +24,10 @@ If something goes wrong, click **Export logs** in Settings and attach the zip it
 **Edit**
 - Trim clips and save them to your PC.
 - Open the editor to cut parts out of the middle of a clip and move the rest around.
+- Slow down, speed up or mute any part.
+- Make a vertical 9:16 version and pick what stays in the picture.
 - Turn each app's audio and your mic up, down or off.
-- Clips of several screens show as one card. Switch between screens in the editor and save or upload any of them.
+- Clips of several screens show as one card. Save or upload any of them, or switch screens partway through.
 
 **Share**
 - Upload clips with a title, game and tags for the people in them. Each clip is public, friends only or private.

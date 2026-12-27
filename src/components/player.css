@@ -113,6 +113,12 @@
   display: block;
 }
 
+.video-player-element-back {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+
 .video-player-controls {
   position: absolute;
   left: 0;

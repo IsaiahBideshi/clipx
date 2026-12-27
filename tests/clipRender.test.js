@@ -85,7 +85,7 @@ async function getFrames(filePath) {
   return [...stdout].map((luma) => Math.round((luma * 219) / 255 / 2));
 }
 
-async function renderCounted(sections, fileName, onProgress) {
+async function renderCounted(sections, fileName, options = {}) {
   const countedPath = path.join(dir, "counted.mp4");
   await run(ffmpegPath, [
     "-y",
@@ -94,7 +94,7 @@ async function renderCounted(sections, fileName, onProgress) {
     "-c:v", "libx264", "-qp", "0", "-g", "250", "-c:a", "aac", countedPath,
   ]);
   const outputPath = path.join(dir, fileName);
-  await renderClip(countedPath, sections, outputPath, { getInfo: async () => ({ frameRate: 25, bitrate: null, hasAudio: true }), onProgress });
+  await renderClip(countedPath, sections, outputPath, { getInfo: async () => ({ frameRate: 25, width: 64, height: 64, bitrate: null, hasAudio: true }), ...options });
   return outputPath;
 }
 
@@ -105,7 +105,7 @@ async function getDuration(filePath, stream) {
 
 test("cutting out parts keeps exactly the frames that are left, with matching sound", async () => {
   const percents = [];
-  const outputPath = await renderCounted(CUTS, "cut.mp4.part", (percent) => percents.push(percent));
+  const outputPath = await renderCounted(CUTS, "cut.mp4.part", { onProgress: (percent) => percents.push(percent) });
 
   assert.deepEqual(await getStreams(outputPath), ["Video h264", "Audio aac"]);
   const frames = [...range(12, 25), ...range(50, 62), ...range(81, 100)];
@@ -125,13 +125,100 @@ test("a gap between parts is black and silent, and parts can be in any order", a
 
 test("cutting works with a screen file, a custom mix and no sound", async () => {
   const outputPath = path.join(dir, "cut-screen.mp4");
-  await renderClip(screenPath, CUTS, outputPath, { getInfo, mix: [{ index: 2, volume: 0.5 }, { index: 3, volume: 1 }], screen: { audioPath: clipPath, shift: -0.5 } });
+  const cuts = CUTS.map((section) => ({ ...section, screen: { path: screenPath, shift: -0.5 } }));
+  await renderClip(clipPath, cuts, outputPath, { getInfo, mix: [{ index: 2, volume: 0.5 }, { index: 3, volume: 1 }] });
   assert.deepEqual(await getStreams(outputPath), ["Video h264", "Audio aac"]);
   assert.ok(Math.abs((await getDuration(outputPath, "a")) - CUT_SECONDS) < 0.05);
 
   const silentPath = path.join(dir, "cut-silent.mp4");
   await renderClip(screenPath, CUTS, silentPath, { getInfo: async () => ({ frameRate: null, bitrate: 2_000_000, hasAudio: false }) });
   assert.deepEqual(await getStreams(silentPath), ["Video h264"]);
+});
+
+async function getSilences(filePath) {
+  const { stderr } = await run(ffmpegPath, ["-hide_banner", "-i", filePath, "-af", "silencedetect=noise=-50dB:d=0.2", "-f", "null", "-"]);
+  return [...stderr.matchAll(/silence_start: ([\d.-]+)[^]*?silence_end: ([\d.]+)/g)].map(([, from, to]) => [Number(from), Number(to)]);
+}
+
+function assertClose(actual, expected, tolerance = 0.06) {
+  assert.equal(actual.length, expected.length, JSON.stringify(actual));
+  actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) <= tolerance, `${JSON.stringify(actual)} isn't ${JSON.stringify(expected)}`));
+}
+
+test("each part plays at its own speed for its exact length", async () => {
+  const outputPath = await renderCounted([
+    { start: 0, end: 1, at: 0 },
+    { start: 1, end: 2, at: 1, speed: 2, muted: true },
+    { start: 2, end: 2.4, at: 1.7, speed: 0.25 },
+  ], "speed.mp4");
+
+  const frames = await getFrames(outputPath);
+  assert.equal(frames.length, 25 + 13 + 5 + 40);
+  assert.deepEqual(frames.slice(0, 25), range(0, 25));
+  assertClose(frames.slice(25, 38), Array.from({ length: 13 }, (_value, index) => Math.min(49, 25 + index * 2)), 1);
+  assert.deepEqual(frames.slice(38, 43), Array(5).fill(0));
+  assertClose(frames.slice(43), Array.from({ length: 40 }, (_value, index) => 50 + index / 4), 1);
+  assert.ok(Math.abs((await getDuration(outputPath, "a")) - frames.length / 25) < 0.05);
+
+  const silences = await getSilences(outputPath);
+  assertClose(silences.flat(), [1, 1.72]);
+});
+
+test("a sped up clip without cuts is encoded, a muted one is copied without sound", async () => {
+  const fastPath = await renderCounted([{ start: 0, end: 4, at: 0, speed: 4 }], "fast.mp4");
+  assert.equal((await getFrames(fastPath)).length, 25);
+
+  const mutedPath = path.join(dir, "muted.mp4");
+  await renderClip(clipPath, [{ start: 1, end: 3, at: 1, muted: true }], mutedPath, { getInfo, mix: [{ index: 2, volume: 0.5 }] });
+  assert.deepEqual(await getStreams(mutedPath), ["Video mpeg4"]);
+});
+
+async function getColors(filePath, time) {
+  const { stdout } = await run(
+    ffmpegPath,
+    ["-loglevel", "error", "-ss", String(time), "-i", filePath, "-frames:v", "1", "-vf", "scale=9:9:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+    { encoding: "buffer" },
+  );
+  const getColor = (column) => {
+    const channels = [...stdout.subarray((4 * 9 + column) * 3, (4 * 9 + column) * 3 + 3)];
+    return Math.max(...channels) > 60 ? ["red", "green", "blue"][channels.indexOf(Math.max(...channels))] : "black";
+  };
+  return { left: getColor(0), middle: getColor(4) };
+}
+
+test("parts can switch between screens of different sizes and rates, also cut to 9:16", async () => {
+  const bars = async (name, size, rate, colors) => {
+    const filePath = path.join(dir, name);
+    const [width, height] = size;
+    await run(ffmpegPath, [
+      ...colors.flatMap((color) => ["-f", "lavfi", "-i", `color=${color}:size=${width / 2}x${height}:rate=${rate}:duration=3`]),
+      "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+      "-filter_complex", "[0:v][1:v]hstack[v]", "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", filePath,
+    ]);
+    return filePath;
+  };
+  const widePath = await bars("wide.mp4", [640, 360], 60, ["red", "blue"]);
+  const squarePath = await bars("square.mp4", [320, 320], 30, ["lime", "blue"]);
+  const infos = {
+    [widePath]: { frameRate: 60, width: 640, height: 360, bitrate: null, hasAudio: true },
+    [squarePath]: { frameRate: 30, width: 320, height: 320, bitrate: null, hasAudio: false },
+  };
+  const options = { getInfo: async (filePath) => infos[filePath] };
+  const sections = [{ start: 0, end: 1, at: 0, crop: 0 }, { start: 1, end: 2, at: 1, crop: 1, screen: { path: squarePath, shift: 0 } }];
+
+  const mixedPath = path.join(dir, "mixed.mp4");
+  await renderClip(widePath, sections, mixedPath, options);
+  assert.equal((await getFrames(mixedPath)).length, 120);
+  assert.equal((await getColors(mixedPath, 0.5)).left, "red");
+  assert.equal((await getColors(mixedPath, 1.5)).left, "black");
+
+  const verticalPath = path.join(dir, "vertical.mp4");
+  await renderClip(widePath, sections, verticalPath, { ...options, vertical: true });
+  const { stderr } = await run(ffmpegPath, ["-hide_banner", "-i", verticalPath]).catch((error) => error);
+  assert.match(stderr, /, 202x360[ ,]/);
+  assert.deepEqual(await getColors(verticalPath, 0.5), { left: "red", middle: "red" });
+  assert.deepEqual(await getColors(verticalPath, 1.5), { left: "green", middle: "blue" });
+  assert.deepEqual(await getSilences(verticalPath), []);
 });
 
 test("a split without a cut still copies the video", async () => {

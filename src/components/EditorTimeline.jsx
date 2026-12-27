@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { IconButton, Slider, Tooltip } from "@mui/material";
+import VolumeOffIcon from "@mui/icons-material/VolumeOff";
 import ZoomInIcon from "@mui/icons-material/ZoomIn";
 import ZoomOutIcon from "@mui/icons-material/ZoomOut";
-import { getSectionEnd, getTrimRange, locateTime, placeSection, snapSection } from "../lib/sections.js";
+import { getJoinedAfter, getSectionEnd, getTrimRange, locateTime, placeSection, snapSection } from "../lib/sections.js";
 import { clamp, formatTimecode, getRulerStep, getRulerTicks, placeCutLabels, placeTrimLabels, snapTime } from "../lib/timeline.js";
 import "./editortimeline.css";
 
@@ -68,7 +69,7 @@ export default function EditorTimeline({ duration, currentTime, sections, select
 
   const start = sections[0].at;
   const end = getSectionEnd(sections[sections.length - 1]);
-  const total = Math.max(duration, end);
+  const total = sections.length > 1 ? Math.max(duration, end) : duration / (sections[0].speed ?? 1);
   const movable = Boolean(onMove) && sections.length > 1;
   const playheadPlace = locateTime(sections, currentTime);
   const highlighted = selected ?? (playheadPlace.gap ? null : sections[playheadPlace.position].index);
@@ -153,7 +154,7 @@ export default function EditorTimeline({ duration, currentTime, sections, select
     if (type === "move") {
       const others = sections.filter((other) => other !== section);
       const snapTargets = [playhead, ...others.flatMap((other) => [other.at, getSectionEnd(other)])];
-      dragRef.current = { type, index, time, x: e.clientX, point: section.at, length: section.end - section.start, others, snapTargets };
+      dragRef.current = { type, index, time, x: e.clientX, point: section.at, length: getSectionEnd(section) - section.at, others, snapTargets };
       return;
     }
 
@@ -163,6 +164,7 @@ export default function EditorTimeline({ duration, currentTime, sections, select
       index,
       time,
       point,
+      joined: getJoinedAfter(sections, position).map((next) => next.index),
       range: getTrimRange(sections, position, type, duration, sections.length > 1 ? undefined : MINIMUM_CLIP_LENGTH),
       snapTargets: Math.abs(playhead - point) * scale > SNAP_PIXELS ? [playhead] : [],
     };
@@ -191,7 +193,7 @@ export default function EditorTimeline({ duration, currentTime, sections, select
       return;
     }
 
-    onTrim(current.index, current.type, clamp(snapTime(point, current.snapTargets, SNAP_PIXELS / scale), ...current.range));
+    onTrim(current.index, current.type, clamp(snapTime(point, current.snapTargets, SNAP_PIXELS / scale), ...current.range), current.joined);
   }
 
   function endDrag() {
@@ -281,9 +283,14 @@ export default function EditorTimeline({ duration, currentTime, sections, select
                   sections.length > 1 && section.index === highlighted && "timeline-range--current",
                   movable && "timeline-range--movable",
                 ].filter(Boolean).join(" ")}
-                style={{ left: section.at * scale, width: Math.max(0, section.end - section.start) * scale }}
+                style={{ left: section.at * scale, width: Math.max(0, getSectionEnd(section) - section.at) * scale }}
                 onPointerDown={movable ? (e) => startDrag(e, "move", position) : undefined}
               >
+                <div className="timeline-range-marks">
+                  {section.speed !== undefined && section.speed !== 1 && <span>{section.speed}×</span>}
+                  {section.muted && <VolumeOffIcon titleAccess="Muted" />}
+                  {section.label && <span>{section.label}</span>}
+                </div>
                 <div className="timeline-handle timeline-handle-in" title="Start (I)" onPointerDown={(e) => startDrag(e, "start", position)} />
                 <div className="timeline-handle timeline-handle-out" title="End (O)" onPointerDown={(e) => startDrag(e, "end", position)} />
               </div>

@@ -61,6 +61,13 @@ function getScreenSource(clipPath, screen) {
   return { videoPath: file.path, audioPath: clipPath, shift: Number.isFinite(shift) ? shift : 0 };
 }
 
+function resolveScreens(clipPath, sections) {
+  return sections.map((section) => {
+    const source = getScreenSource(clipPath, section.screen);
+    return { ...section, screen: source && { path: source.videoPath, shift: source.shift } };
+  });
+}
+
 async function renderClipThumbnail(videoPath, duration, outputPath, signal = null) {
   await new Promise((resolve, reject) => {
     killOnAbort(ffmpeg(videoPath), signal)
@@ -164,7 +171,6 @@ const savingPaths = new Set();
 export async function saveClip(options, onProgress = () => {}, signal = null) {
   const clip = options.clip;
   const videoPath = clip.path;
-  const sections = options.sections;
   const clipTitle = options.title || `Untitled Clip ${Date.now()}`;
   const tags = options.tags || [];
   let game = options.game || null;
@@ -175,11 +181,11 @@ export async function saveClip(options, onProgress = () => {}, signal = null) {
   if (!videoPath || typeof videoPath !== "string") {
     throw new TypeError("save-clip: videoPath must be a non-empty string");
   }
-  if (!areValidSections(sections)) {
+  if (!areValidSections(options.sections)) {
     throw new TypeError("save-clip: Invalid sections");
   }
 
-  const screen = getScreenSource(videoPath, options.screen);
+  const sections = resolveScreens(videoPath, options.sections);
   const sourceDir = path.dirname(videoPath);
   const outputDir = path.join(sourceDir, "ClipX Videos");
   await fs.promises.mkdir(outputDir, { recursive: true });
@@ -197,7 +203,7 @@ export async function saveClip(options, onProgress = () => {}, signal = null) {
   let duration = 0;
   savingPaths.add(outputPath);
   try {
-    duration = await renderClip(screen?.videoPath || videoPath, sections, partPath, { getInfo: getMediaInfo, mix: options.mix, screen, signal, onProgress });
+    duration = await renderClip(videoPath, sections, partPath, { getInfo: getMediaInfo, mix: options.mix, vertical: options.vertical === true, signal, onProgress });
     signal?.throwIfAborted();
     await renameWithRetry(partPath, outputPath);
   } catch (error) {
@@ -216,7 +222,7 @@ export async function saveClip(options, onProgress = () => {}, signal = null) {
   await saveClipData(outputDir, {
     path: outputPath,
     name: path.basename(outputPath),
-    sourcePath: screen?.videoPath || videoPath,
+    sourcePath: sections[0].screen?.path || videoPath,
     originalPath: videoPath,
     size: stat.size,
     modifiedAt: stat.mtimeMs,
@@ -236,7 +242,6 @@ export async function saveClip(options, onProgress = () => {}, signal = null) {
 export async function uploadClip(app, options, onProgress = () => {}, signal = null) {
   const clip = options?.clip;
   const videoPath = clip?.path;
-  const sections = options?.sections;
   const clipTitle = options?.title || stripVideoExtension(clip?.name) || `Untitled Clip ${Date.now()}`;
   const tags = options?.tags || [];
   const game = options?.game || null;
@@ -245,7 +250,7 @@ export async function uploadClip(app, options, onProgress = () => {}, signal = n
   if (!videoPath || typeof videoPath !== "string") {
     throw new TypeError("upload-clip: videoPath must be a non-empty string");
   }
-  if (!areValidSections(sections)) {
+  if (!areValidSections(options.sections)) {
     throw new TypeError("upload-clip: Invalid sections");
   }
 
@@ -259,12 +264,12 @@ export async function uploadClip(app, options, onProgress = () => {}, signal = n
   const renders = [];
   try {
     const startedAt = Date.now();
-    const screen = getScreenSource(videoPath, options.screen);
+    const sections = resolveScreens(videoPath, options.sections);
     let encoded = false;
-    const duration = await renderClip(screen?.videoPath || videoPath, sections, tempPath, {
+    const duration = await renderClip(videoPath, sections, tempPath, {
       getInfo: getMediaInfo,
       mix: options.mix,
-      screen,
+      vertical: options.vertical === true,
       signal,
       onProgress: (percent) => {
         encoded = true;

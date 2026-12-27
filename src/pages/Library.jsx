@@ -1170,10 +1170,6 @@ export function VideoPreview({clip, owner, isFriend, showComments, onToggleComme
   }
 
   useEffect(() => {
-    if (clip.openAt) playerRef.current?.resumeAt(clip.openAt, false);
-  }, []);
-
-  useEffect(() => {
     if (!isAzure || !clip.blob_name || !session?.access_token) return;
 
     const controller = new AbortController();
@@ -1274,6 +1270,7 @@ export function VideoPreview({clip, owner, isFriend, showComments, onToggleComme
                   className="video-player-shell-fill"
                   src={streamUrl || undefined}
                   originalSrc={originalUrl || undefined}
+                  startAt={clip.openAt || 0}
                   volume={volume}
                   muted={muted}
                   header={
