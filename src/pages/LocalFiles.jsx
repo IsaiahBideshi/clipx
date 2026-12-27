@@ -5,6 +5,7 @@ import ClipContextMenu from "../components/ClipContextMenu.jsx";
 import { FilterPanel, PageHero } from "../components/PageFilters.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import FolderOffIcon from "@mui/icons-material/FolderOff";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import SearchIcon from "@mui/icons-material/Search";
@@ -138,6 +139,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
   }, [activeFilters, clippingState?.pendingClips, collection, rootPath, sort]);
   const gridClips = useMemo(() => (pendingClips.length ? [...pendingClips, ...clips] : clips), [pendingClips, clips]);
   const { session } = useAuthSession();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const optionsQuery = useQuery({
     queryKey: ["localFiles", "options"],
@@ -1006,6 +1008,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
               setError("Failed to open in Explorer. Please check if the file exists and try again.");
             }
           }}
+          onGoToUpload={contextMenu.clip.uploadId ? () => navigate(`/library?clip=${contextMenu.clip.uploadId}`) : undefined}
           onRename={() => openRenameModal(contextMenu.clip)}
           onDelete={() => openDeleteModal(contextMenu.clip)}
         />

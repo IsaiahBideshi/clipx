@@ -7,6 +7,8 @@ const SORTS = {
   nameDesc: { column: "name", field: "name", descending: true },
 };
 
+export const UPLOAD_ID_QUERY = "SELECT clip_id FROM clip_uploads WHERE path IN (?, ?) ORDER BY rowid DESC LIMIT 1";
+
 export function foldCase(text) {
   return String(text).toLowerCase();
 }
@@ -83,7 +85,7 @@ export function matchesClipFilter(clip, { name, game, uploaded, tags } = {}) {
   return (
     (!name || foldCase(clip.name).includes(foldCase(name))) &&
     (!game || clip.gameName === game) &&
-    (uploaded == null || Boolean(clip.uploaded) === uploaded) &&
+    (uploaded == null || Boolean(clip.uploadId) === uploaded) &&
     (!tags?.length || (clip.savedMetadata?.tags || []).some((tag) => tags.some((wanted) => getTagKey(wanted) === getTagKey(tag))))
   );
 }
