@@ -95,7 +95,7 @@ export default function ClipEditor({
   const [clipName, setClipName] = useState(null);
   const [clipNameError, setClipNameError] = useState("");
 
-  const { draft, updateDraft, updateDetails } = useClipDraft(isSavedClip ? null : clip.path);
+  const { draft, updateDraft, updateDetails } = useClipDraft(isSavedClip ? null : clip.path, clip.renamedFrom);
   const playback = useClipPlayback(playerRef, clip, { sections: draft.sections, levels: draft.levels, vertical: draft.vertical, volume, muted: isMuted });
   const { group, mix, mixTracks, views, multiScreen, playheadPart, frontView, screen, currentTime, duration, timelineLoaded, seek } = playback;
 

@@ -449,6 +449,6 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
 }
 
 export default function AdvancedEditor(props) {
-  const store = useClipDraft(props.clip.path);
+  const store = useClipDraft(props.clip.path, props.clip.renamedFrom);
   return store.loaded ? <Editor {...props} {...store} /> : <div className="advanced-editor" />;
 }

@@ -739,7 +739,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
           setRenameError(result.message || "Failed to rename clip.");
           return;
         }
-        setClip((current) => (current?.path === clipToRename.path ? { ...current, path: result.path, name: result.name, thumbnailPath: null } : current));
+        setClip((current) => (current?.path === clipToRename.path ? { ...current, path: result.path, name: result.name, thumbnailPath: null, renamedFrom: current.path } : current));
         setRenameModalOpen(false);
         setRenameError("");
       })

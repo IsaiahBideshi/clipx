@@ -80,15 +80,27 @@ export async function loadImage({ src, name }) {
 
 export function useImages(items) {
   const [images, setImages] = useState({});
-  const requestedRef = useRef(new Set());
+  const loadsRef = useRef(new Map());
 
   useEffect(() => {
-    for (const item of items) {
-      if (item.kind === "image" && !requestedRef.current.has(item.src)) {
-        requestedRef.current.add(item.src);
-        loadImage(item)
-          .then((frames) => ({ frames }), () => ({ failed: true }))
-          .then((image) => setImages((current) => ({ ...current, [item.src]: image })));
+    const loads = loadsRef.current;
+    const used = new Map(items.filter(({ kind }) => kind === "image").map((item) => [item.src, item]));
+    for (const [src, load] of loads) {
+      if (!used.has(src)) {
+        loads.delete(src);
+        load.then(({ frames = [] }) => frames.forEach(({ picture }) => picture.close()));
+        setImages(({ [src]: _unused, ...left }) => left);
+      }
+    }
+    for (const [src, item] of used) {
+      if (!loads.has(src)) {
+        const load = loadImage(item).then((frames) => ({ frames }), () => ({ failed: true }));
+        loads.set(src, load);
+        load.then((image) => {
+          if (loads.get(src) === load) {
+            setImages((current) => ({ ...current, [src]: image }));
+          }
+        });
       }
     }
   }, [items]);

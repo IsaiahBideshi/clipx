@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { createDraft, hasDraftChanges } from "./clipEdit.js";
 
 const SAVE_DELAY_MS = 400;
 const EMPTY_DRAFT = createDraft();
 
-export function useClipDraft(clipPath) {
+export function useClipDraft(clipPath, renamedFrom = null) {
   const [current, setCurrent] = useState({ path: null, draft: EMPTY_DRAFT, changed: false });
   const [status, setStatus] = useState(null);
   const pendingRef = useRef(null);
@@ -36,6 +36,12 @@ export function useClipDraft(clipPath) {
     const timer = setTimeout(save, SAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [current]);
+
+  useLayoutEffect(() => {
+    if (renamedFrom && current.path === renamedFrom && current.changed) {
+      pendingRef.current = { ...current, path: clipPath };
+    }
+  }, [clipPath, renamedFrom]);
 
   useEffect(() => save, [clipPath]);
 
