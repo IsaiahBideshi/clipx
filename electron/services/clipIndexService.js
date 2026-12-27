@@ -8,7 +8,7 @@ import chokidar from "chokidar";
 import { getFastFileId, isSameFileContent } from "../utils/hashing.js";
 import { isSkippableMediaDirectory, isSupportedVideoFile } from "../utils/videoFiles.js";
 import { CLIP_MANIFEST_NAME, getManifestFile } from "../utils/clipManifest.js";
-import { buildClipFilter, buildClipOrder, foldCase, getClipCursor, getSavedGameName, getTagKey } from "../utils/clipFilters.js";
+import { buildClipFilter, buildClipOrder, foldCase, getClipCursor, getSavedGameName, getTagKey, UPLOAD_ID_QUERY } from "../utils/clipFilters.js";
 
 const DB_FILE_NAME = "clip-index.sqlite";
 const LEGACY_CLIPS_DATA_FILE = "clipsData.json";
@@ -168,7 +168,7 @@ function rowToClip(row) {
     gameName: row.game_name || null,
     isNew: Boolean(row.is_new),
     uploadId: getDb()
-      .prepare("SELECT clip_id FROM clip_uploads WHERE path IN (?, ?) ORDER BY rowid DESC LIMIT 1")
+      .prepare(UPLOAD_ID_QUERY)
       .pluck()
       .get(row.path, savedMetadata?.originalPath || null) || null,
   };

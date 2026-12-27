@@ -7,6 +7,8 @@ const SORTS = {
   nameDesc: { column: "name", field: "name", descending: true },
 };
 
+export const UPLOAD_ID_QUERY = "SELECT clip_id FROM clip_uploads WHERE path IN (?, ?) ORDER BY rowid DESC LIMIT 1";
+
 export function foldCase(text) {
   return String(text).toLowerCase();
 }

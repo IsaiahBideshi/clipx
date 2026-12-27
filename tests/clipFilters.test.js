@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildClipFilter, buildClipOrder, compareClips, foldCase, getClipCursor, getSavedGameName, matchesClipFilter } from "../electron/utils/clipFilters.js";
+import { buildClipFilter, buildClipOrder, compareClips, foldCase, getClipCursor, getSavedGameName, matchesClipFilter, UPLOAD_ID_QUERY } from "../electron/utils/clipFilters.js";
 
 const sqlite = await import("node:sqlite").catch(() => null);
 
@@ -67,6 +67,23 @@ test("filters by name, exact game, uploads and any of the tags", () => {
   assert.equal(matches({ tags: [{ id: "alex-id", label: "Alex (renamed)" }] }), "c");
   assert.equal(matches({ tags: [alex, "ace"] }), "cd");
   assert.equal(matches({ name: "cherry", game: "Rocket League", tags: ["ace"] }), "d");
+});
+
+test("finds a clip's newest upload, counting uploads of its original", { skip: !sqlite }, () => {
+  const db = createDb();
+  const getUploadId = (clip) => db.prepare(UPLOAD_ID_QUERY).get(clip.path, clip.savedMetadata?.originalPath || null)?.clip_id;
+  for (const clip of clips) {
+    assert.equal(getUploadId(clip), clip.uploadId);
+  }
+
+  const [uploadedTwice, , , savedCopy] = clips;
+  db.exec("INSERT INTO clip_uploads VALUES ('0', 'C:\\a'), ('00', 'C:\\d')");
+  assert.equal(getUploadId(uploadedTwice), "0");
+  assert.equal(getUploadId(savedCopy), "00");
+
+  db.exec("DELETE FROM clip_uploads WHERE clip_id IN ('0', '00')");
+  assert.equal(getUploadId(uploadedTwice), "2");
+  assert.equal(getUploadId(savedCopy), "3");
 });
 
 test("the index query pages through the same clips in the same order", { skip: !sqlite }, () => {
