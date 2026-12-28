@@ -13,6 +13,7 @@ import { useClipDraft } from "../lib/clipDraft.js";
 import { createEdit, hasEdits } from "../lib/clipEdit.js";
 import { useClipPlayback } from "../lib/clipPlayback.js";
 import { changeSection, trimSection } from "../lib/sections.js";
+import { getSavedSounds } from "../lib/sounds.js";
 import { changeParts, drawLayers, getShownTexts } from "../lib/texts.js";
 import { needsEncoding } from "../../electron/utils/clipSections.js";
 import Button from '@mui/material/Button';
@@ -96,8 +97,8 @@ export default function ClipEditor({
   const [clipNameError, setClipNameError] = useState("");
 
   const { draft, updateDraft, updateDetails } = useClipDraft(isSavedClip ? null : clip.path, clip.renamedFrom);
-  const playback = useClipPlayback(playerRef, clip, { sections: draft.sections, levels: draft.levels, vertical: draft.vertical, volume, muted: isMuted });
-  const { group, mix, mixTracks, views, multiScreen, playheadPart, frontView, screen, currentTime, duration, timelineLoaded, seek } = playback;
+  const playback = useClipPlayback(playerRef, clip, { sections: draft.sections, texts: draft.texts, levels: draft.levels, vertical: draft.vertical, volume, muted: isMuted });
+  const { group, mix, levelTracks, views, multiScreen, playheadPart, frontView, screen, currentTime, duration, timelineLoaded, seek } = playback;
 
   const isTrimmed = draft.sections.length > 1 || draft.sections[0].start > 0 || draft.sections[0].end !== null;
 
@@ -329,9 +330,9 @@ export default function ClipEditor({
           </div>
         )}
 
-        {!isSavedClip && mixTracks.length > 0 && (
+        {!isSavedClip && levelTracks.length > 0 && (
           <AudioMixer
-            tracks={mixTracks}
+            tracks={levelTracks}
             levels={draft.levels}
             game={group?.manifest?.game}
             onChange={(update) => updateDraft(({ levels }) => ({ levels: typeof update === "function" ? update(levels) : update }))}
@@ -350,6 +351,7 @@ export default function ClipEditor({
             mixedScreens={playback.mixedScreens}
             vertical={draft.vertical}
             texts={draft.texts}
+            levels={draft.levels}
             frame={playback.frame}
             sections={playback.fileSections}
             timelineLoaded={timelineLoaded}
@@ -370,7 +372,7 @@ export default function ClipEditor({
   );
 }
 
-export function UploadMenu({clip, group, mix, screen, screens, target, mixedScreens = false, vertical = false, texts = [], frame, sections, timelineLoaded, details, onDetailsChange, onRefreshIndex, onSaveQueueEvent, onUploadQueueEvent, onDelete, uploading, saving, session}) {
+export function UploadMenu({clip, group, mix, screen, screens, target, mixedScreens = false, vertical = false, texts = [], levels = {}, frame, sections, timelineLoaded, details, onDetailsChange, onRefreshIndex, onSaveQueueEvent, onUploadQueueEvent, onDelete, uploading, saving, session}) {
   const [deleteAnchor, setDeleteAnchor] = useState(null);
   const [friendsOptions, setFriendsOptions] = useState([]);
   const { ask, dialog } = useAskOnce();
@@ -458,7 +460,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
     try {
       const layers = await drawLayers(texts, sections, frame);
       if (cancelled) return;
-      const response = await window.clipx.saveClip({ id: saveId, clip, sections, vertical, layers, title, game, tags, mix });
+      const response = await window.clipx.saveClip({ id: saveId, clip, sections, vertical, layers, sounds: getSavedSounds(texts, sections, levels), title, game, tags, mix });
       if (response?.status === 200) {
         onSaveQueueEvent?.({ type: "success", id: saveId });
         return response;
@@ -534,6 +536,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
 
       let source = { clip, sections, vertical, mix };
       let layers = [];
+      let sounds = [];
       if (saveCopy) {
         const saving = saveClip(displayName);
         const saved = needsEncoding(sections, vertical, hasLayers) ? await saving : null;
@@ -545,10 +548,11 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
 
       if (source.clip === clip) {
         layers = await drawLayers(texts, sections, frame);
+        sounds = getSavedSounds(texts, sections, levels);
         if (cancelled) return;
       }
 
-      const response = await window.clipx.uploadClip({ ...source, layers, id: uploadId, title: displayName, game, tags, userId });
+      const response = await window.clipx.uploadClip({ ...source, layers, sounds, id: uploadId, title: displayName, game, tags, userId });
       if (response?.status === 200) {
         await paused;
         if (cancelled) {

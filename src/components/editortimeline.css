@@ -137,6 +137,27 @@
   background: rgba(64, 184, 131, 0.36);
 }
 
+.timeline-text--sound {
+  --handle-color: #74bfff;
+  background: rgba(56, 145, 230, 0.36);
+}
+
+.timeline-text--music {
+  --handle-color: #ff9fcf;
+  background: rgba(232, 92, 158, 0.32);
+}
+
+.timeline-wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  fill: var(--handle-color);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
 .timeline-text--selected {
   z-index: 2;
   box-shadow: inset 0 0 0 2px #f2f7ff;

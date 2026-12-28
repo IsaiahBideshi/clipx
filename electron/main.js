@@ -11,6 +11,7 @@ import { registerFileIpcHandlers } from "./ipc/files.js";
 import { registerSettingsIpcHandlers } from "./ipc/settings.js";
 import { registerClipxProtocol } from "./services/fileService.js";
 import { deleteUnusedClipImages } from "./services/clipImageService.js";
+import { deleteUnusedClipSounds } from "./services/clipSoundService.js";
 import { closeClipIndexService } from "./services/clipIndexService.js";
 import { registerGoogleAuthIpcHandlers } from "./ipc/googleAuth.js";
 import { registerAuthStorageIpcHandlers } from "./ipc/authStorage.js";
@@ -373,6 +374,7 @@ if (!hasSingleInstanceLock) {
     }
     ensureTray();
     deleteUnusedClipImages().catch((error) => console.error("ClipX: Failed to delete unused clip images:", error));
+    deleteUnusedClipSounds().catch((error) => console.error("ClipX: Failed to delete unused clip sounds:", error));
     const updateInstalled = await checkForUpdatesAndInstall({ onDownloadStart: createUpdateWindow });
     if (updateInstalled) {
       return;

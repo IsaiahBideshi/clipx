@@ -166,6 +166,46 @@
   flex-shrink: 0;
 }
 
+.sound-options h5 span {
+  float: right;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.sound-options .part-options-note {
+  margin: 6px 0 0;
+}
+
+.sound-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sound-list li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.sound-list-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.85rem;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sound-list-length {
+  margin: 0 4px;
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
 .gif-search-results {
   columns: 2;
   column-gap: 6px;

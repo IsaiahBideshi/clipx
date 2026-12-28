@@ -59,7 +59,7 @@ function Playhead({ currentTime, getTime, scale, width, scrollRef, dragRef }) {
   );
 }
 
-export default function EditorTimeline({ duration, currentTime, sections, edit, texts = [], selected = null, selectedText = null, onSeek, onTrim, onMove, onSelect, onSelectText, onTextChange, onDropFiles, getTime, getFrameTime, getFrameLength, children }) {
+export default function EditorTimeline({ duration, currentTime, sections, edit, texts = [], sounds = {}, selected = null, selectedText = null, onSeek, onTrim, onMove, onSelect, onSelectText, onTextChange, onDropFiles, getTime, getFrameTime, getFrameLength, children }) {
   const scrollRef = useRef(null);
   const contentRef = useRef(null);
   const dragRef = useRef(null);
@@ -215,7 +215,12 @@ export default function EditorTimeline({ duration, currentTime, sections, edit, 
     }
 
     const snapped = clamp(snapTime(point, snapTargets, distance), ...range);
-    onTextChange(index, edge === "end" ? { length: snapped - item.at } : { at: snapped, length: getTextEnd(item) - snapped });
+    if (edge === "end") {
+      onTextChange(index, { length: snapped - item.at });
+    } else {
+      const start = { at: snapped, length: getTextEnd(item) - snapped };
+      onTextChange(index, item.kind === "sound" ? { ...start, from: item.from + snapped - item.at } : start);
+    }
   }
 
   function handleDrag(e) {
@@ -259,6 +264,38 @@ export default function EditorTimeline({ duration, currentTime, sections, edit, 
       anchorRef.current = { time, x: time * scale - scrollRef.current.scrollLeft };
       setDrag(null);
     }
+  }
+
+  function renderRow(row) {
+    return (
+      <div key={`${row[0].item.kind}-${row[0].index}`} className="timeline-row">
+        {row.map(({ index, item }) => {
+          const { isShort, style } = getBar(item.at, item.length);
+          return (
+            <div
+              key={index}
+              className={[
+                `timeline-text timeline-text--${item.music ? "music" : item.kind}`,
+                isShort && "timeline-short",
+                index === selectedText && "timeline-text--selected",
+              ].filter(Boolean).join(" ")}
+              style={style}
+              title={item.text ?? item.name}
+              onPointerDown={(e) => startTextDrag(e, "move", index)}
+            >
+              {sounds[item.src]?.wave && (
+                <svg className="timeline-wave" viewBox={`${item.from} -1 ${item.length} 2`} preserveAspectRatio="none" aria-hidden="true">
+                  <path d={sounds[item.src].wave} />
+                </svg>
+              )}
+              <span>{item.text ?? item.name}</span>
+              <div className="timeline-handle timeline-handle-in" onPointerDown={(e) => startTextDrag(e, "start", index)} />
+              <div className="timeline-handle timeline-handle-out" onPointerDown={(e) => startTextDrag(e, "end", index)} />
+            </div>
+          );
+        })}
+      </div>
+    );
   }
 
   if (!duration) return null;
@@ -332,30 +369,7 @@ export default function EditorTimeline({ duration, currentTime, sections, edit, 
             ))}
           </div>
 
-          {getTextRows(texts).map((row) => (
-            <div key={`${row[0].item.kind}-${row[0].index}`} className="timeline-row">
-              {row.map(({ index, item }) => {
-                const { isShort, style } = getBar(item.at, item.length);
-                return (
-                  <div
-                    key={index}
-                    className={[
-                      `timeline-text timeline-text--${item.kind}`,
-                      isShort && "timeline-short",
-                      index === selectedText && "timeline-text--selected",
-                    ].filter(Boolean).join(" ")}
-                    style={style}
-                    title={item.text ?? item.name}
-                    onPointerDown={(e) => startTextDrag(e, "move", index)}
-                  >
-                    <span>{item.text ?? item.name}</span>
-                    <div className="timeline-handle timeline-handle-in" onPointerDown={(e) => startTextDrag(e, "start", index)} />
-                    <div className="timeline-handle timeline-handle-out" onPointerDown={(e) => startTextDrag(e, "end", index)} />
-                  </div>
-                );
-              })}
-            </div>
-          ))}
+          {getTextRows(texts).map(renderRow)}
 
           <div className="timeline-track">
             <div className="timeline-black" style={{ left: start * scale, width: (end - start) * scale }} />
@@ -384,6 +398,8 @@ export default function EditorTimeline({ duration, currentTime, sections, edit, 
               );
             })}
           </div>
+
+          {getTextRows(texts, ["sound"]).map(renderRow)}
 
           <div className="timeline-labels">
             <span style={{ width: LABEL_WIDTH, left: labels.start }}>{formatTimecode(start)}</span>
