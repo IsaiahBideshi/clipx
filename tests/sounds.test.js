@@ -21,6 +21,9 @@ test("a sound can't be trimmed past its own start or end", () => {
   assert.deepEqual(getTextRange([item], 0, "start", 60, 0.1), [10, 12.9]);
   assert.deepEqual(getTextRange([item], 0, "end", 60, 0.1), [11.1, 14]);
   assert.deepEqual(getTextRange([item], 0, "end", 12, 0.1), [11.1, 12]);
+  const short = add(10, 0.125);
+  assert.deepEqual(getTextRange([short], 0, "start", 60, 0.5), [10, 10]);
+  assert.deepEqual(getTextRange([short], 0, "end", 60, 0.5), [10.125, 10.125]);
 });
 
 test("effects follow their part without stretching, music stays where it is", () => {

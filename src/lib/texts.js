@@ -82,13 +82,14 @@ export function changeText(texts, index, patch) {
 
 export function getTextRange(texts, index, edge, total, minLength) {
   const item = texts[index];
+  const shortest = Math.min(minLength, item.length);
   const others = item.kind === "subtitle" ? texts.filter((other) => other !== item && other.kind === item.kind) : [];
   const [first, last] = item.kind === "sound" ? [item.at - item.from, item.at - item.from + item.duration] : [0, total];
   if (edge === "start") {
-    const latest = getTextEnd(item) - minLength;
+    const latest = getTextEnd(item) - shortest;
     return [Math.min(latest, Math.max(0, first, ...others.map(getTextEnd).filter((end) => end <= item.at + TOUCHING_SECONDS))), latest];
   }
-  const earliest = item.at + minLength;
+  const earliest = item.at + shortest;
   return [earliest, Math.max(earliest, Math.min(total, last, ...others.map(({ at }) => at).filter((at) => at >= getTextEnd(item) - TOUCHING_SECONDS)))];
 }
 

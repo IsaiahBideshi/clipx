@@ -219,7 +219,7 @@ export default function EditorTimeline({ duration, currentTime, sections, edit, 
       onTextChange(index, { length: snapped - item.at });
     } else {
       const start = { at: snapped, length: getTextEnd(item) - snapped };
-      onTextChange(index, item.kind === "sound" ? { ...start, from: item.from + snapped - item.at } : start);
+      onTextChange(index, item.kind === "sound" ? { ...start, from: Math.max(0, item.from + snapped - item.at) } : start);
     }
   }
 

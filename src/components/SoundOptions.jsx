@@ -90,6 +90,12 @@ function SoundList({ volume, onAdd }) {
     refetch();
   }
 
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = volume;
+    }
+  }, [volume]);
+
   useEffect(() => () => audioRef.current?.pause(), []);
 
   return (

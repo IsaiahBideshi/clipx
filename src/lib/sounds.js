@@ -174,6 +174,9 @@ function createSoundPlayer() {
       master.gain.value = muted ? 0 : volume;
       for (const [key, { item, buffer }] of wanted) {
         if (!playing.has(key)) {
+          if (zero + item.at + item.length - context.currentTime <= TOUCHING_SECONDS) {
+            continue;
+          }
           start(key, item, buffer, zero);
         }
         playing.get(key).gain.gain.value = getSoundGain(item, levels);
