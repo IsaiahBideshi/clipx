@@ -9,6 +9,10 @@ export function getSectionEnd({ start, end, at, speed = 1 }) {
   return at + (end - start) / speed;
 }
 
+export function isInClip({ at, length }, sections) {
+  return sections.length > 0 && Math.min(getSectionEnd(sections[sections.length - 1]), at + length) - Math.max(sections[0].at, at) > TOUCHING_SECONDS;
+}
+
 export function resolveSections(sections, duration) {
   return sections
     .map(({ start, end, screen = null, moved = 0, speed = 1, muted = false, crop = CENTER_CROP }, index) => ({

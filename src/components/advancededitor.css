@@ -77,7 +77,7 @@
 .advanced-editor-panel {
   flex-shrink: 0;
   box-sizing: border-box;
-  width: clamp(300px, 24vw, 360px);
+  width: clamp(320px, 24vw, 360px);
   padding: 14px 16px;
   overflow-y: auto;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -91,6 +91,8 @@
 
 .advanced-editor-panel .MuiTab-root {
   min-width: 0;
+  padding: 12px 2px;
+  font-size: 0.8rem;
   text-transform: none;
 }
 
@@ -166,7 +168,7 @@
   flex-shrink: 0;
 }
 
-.sound-options h5 span {
+.part-options h5 span {
   float: right;
   font-weight: 400;
   color: rgba(255, 255, 255, 0.6);

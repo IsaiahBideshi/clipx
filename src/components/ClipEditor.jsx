@@ -13,6 +13,7 @@ import { useClipDraft } from "../lib/clipDraft.js";
 import { createEdit, hasEdits } from "../lib/clipEdit.js";
 import { useClipPlayback } from "../lib/clipPlayback.js";
 import { changeSection, trimSection } from "../lib/sections.js";
+import { getSavedEffects } from "../lib/effects.js";
 import { getSavedSounds } from "../lib/sounds.js";
 import { changeParts, drawLayers, getShownTexts } from "../lib/texts.js";
 import { needsEncoding } from "../../electron/utils/clipSections.js";
@@ -231,7 +232,7 @@ export default function ClipEditor({
             onKeyDown={(e) => playback.handleKeyDown(e, trim)}
           >
             {draft.texts.length > 0 && (
-              <TextLayer texts={draft.texts} frame={playback.frame} currentTime={currentTime} getTime={playback.getFrameTime} />
+              <TextLayer texts={draft.texts} frame={playback.frame} currentTime={currentTime} getTime={playback.getFrameTime} getPicture={playback.getPicture} />
             )}
           </VideoPlayer>
         </ScreenStage>
@@ -378,7 +379,8 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
   const { ask, dialog } = useAskOnce();
   const userId = session?.user?.id;
   const emptyRange = timelineLoaded && !sections.length;
-  const hasLayers = getShownTexts(texts, sections).length > 0;
+  const effects = getSavedEffects(texts, sections);
+  const hasLayers = effects.length > 0 || getShownTexts(texts, sections).length > 0;
 
   useEffect(() => {
     async function loadFriends() {
@@ -460,7 +462,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
     try {
       const layers = await drawLayers(texts, sections, frame);
       if (cancelled) return;
-      const response = await window.clipx.saveClip({ id: saveId, clip, sections, vertical, layers, sounds: getSavedSounds(texts, sections, levels), title, game, tags, mix });
+      const response = await window.clipx.saveClip({ id: saveId, clip, sections, vertical, layers, effects, sounds: getSavedSounds(texts, sections, levels), title, game, tags, mix });
       if (response?.status === 200) {
         onSaveQueueEvent?.({ type: "success", id: saveId });
         return response;
@@ -534,7 +536,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
         return;
       }
 
-      let source = { clip, sections, vertical, mix };
+      let source = { clip, sections, vertical, effects, mix };
       let layers = [];
       let sounds = [];
       if (saveCopy) {
@@ -542,7 +544,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
         const saved = needsEncoding(sections, vertical, hasLayers) ? await saving : null;
         if (cancelled) return;
         if (saved) {
-          source = { clip: { ...clip, path: saved.path }, sections: [{ start: 0, end: saved.duration, at: 0 }], vertical: false, mix: null };
+          source = { clip: { ...clip, path: saved.path }, sections: [{ start: 0, end: saved.duration, at: 0 }], vertical: false, effects: [], mix: null };
         }
       }
 

@@ -13,6 +13,7 @@ import AudioMixer from "./AudioMixer.jsx";
 import { getEditableClipName, UploadMenu } from "./ClipEditor.jsx";
 import ClipInfo from "./ClipInfo.jsx";
 import EditorTimeline from "./EditorTimeline.jsx";
+import EffectOptions from "./EffectOptions.jsx";
 import ImageOptions from "./ImageOptions.jsx";
 import PartOptions from "./PartOptions.jsx";
 import ScreenStage from "./ScreenStage.jsx";
@@ -34,8 +35,9 @@ import { toClipxUrl } from "../lib/trackMix.js";
 import "./advancededitor.css";
 
 const END_GAP = 0.01;
-const ITEM_TABS = { text: "text", subtitle: "text", image: "images", sound: "audio" };
-const ITEM_NAMES = { text: "text", subtitle: "text", image: "image", sound: "sound" };
+const ITEM_TABS = { text: "text", subtitle: "text", image: "images", effect: "effects", sound: "audio" };
+const ITEM_NAMES = { text: "text", subtitle: "text", image: "image", effect: "effect", sound: "sound" };
+const EDIT_TABS = ["edit", "audio", "publish"];
 const DRAFT_STATUS_LABELS = { saved: "Draft saved", failed: "Couldn't save the draft" };
 
 function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSaveQueueEvent, onUploadQueueEvent, triggerClipIndexRefresh, authSession, uploading, saving }) {
@@ -68,7 +70,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
     setSelected(index);
     setSelectedText(null);
     if (index !== null) {
-      setTab((current) => (current === "text" || current === "images" ? "edit" : current));
+      setTab((current) => (EDIT_TABS.includes(current) ? current : "edit"));
     }
   }
 
@@ -348,6 +350,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
                   frame={playback.frame}
                   currentTime={currentTime}
                   getTime={playback.getFrameTime}
+                  getPicture={playback.getPicture}
                   selected={selectedText}
                   onSelect={selectText}
                   onMove={updateText}
@@ -363,6 +366,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
             <Tab label="Edit" value="edit" />
             <Tab label="Text" value="text" />
             <Tab label="Images" value="images" />
+            <Tab label="Effects" value="effects" />
             <Tab label="Audio" value="audio" />
             <Tab label="Publish" value="publish" />
           </Tabs>
@@ -392,6 +396,14 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
               error={fileError?.tab === "images" ? fileError.message : null}
               onFiles={addFiles}
               onAdd={({ src, name, ratio }) => insert("image", [{ src, name, ratio }])}
+              onChange={changeCurrentText}
+              onDelete={deleteCurrent}
+            />
+          )}
+          {tab === "effects" && (
+            <EffectOptions
+              item={currentTab === "effects" ? currentText : null}
+              onAdd={(effect) => insert("effect", [{ effect }])}
               onChange={changeCurrentText}
               onDelete={deleteCurrent}
             />

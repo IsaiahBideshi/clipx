@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import ffmpeg from "fluent-ffmpeg";
 import { buildAudioFilter, buildAudioOutputOptions, MIX_LIMITER } from "./audioMix.js";
+import { buildEffectFilters } from "./clipEffects.js";
 import { buildSilence, buildSoundFilters } from "./clipSounds.js";
 import { FRAME_MIDDLE_SECONDS, getFrameSize, getPartFrames, joinSections, needsEncoding } from "./clipSections.js";
 
@@ -150,17 +151,19 @@ async function writeLayer(dir, { left, top, pngs, spans }, name) {
   return { left, top, listPath };
 }
 
-async function renderSections(clipPath, sections, outputPath, { getInfo, mix, vertical, layers: drawnLayers, layersDir, sounds, signal, onProgress }) {
+async function renderSections(clipPath, sections, outputPath, { getInfo, mix, vertical, layers: drawnLayers, layersDir, effects, sounds, signal, onProgress }) {
   const videoPaths = [...new Set(sections.map(({ screen }) => screen?.path ?? clipPath))];
   const infos = new Map(await Promise.all([...new Set([clipPath, ...videoPaths])].map(async (filePath) => [filePath, await getInfo(filePath)])));
   const videos = videoPaths.map((filePath) => infos.get(filePath));
   const { hasAudio } = infos.get(clipPath);
   const hasSound = hasAudio || sounds.length > 0;
-  const frameRate = videos.every((info) => info.frameRate) ? Math.max(...videos.map((info) => info.frameRate)) : null;
-  const changesRate = Boolean(frameRate) && (sections.some(({ speed }) => speed !== 1) || videos.some((info) => info.frameRate !== frameRate));
+  const hasEffects = effects.length > 0;
+  const knownRate = videos.every((info) => info.frameRate) ? Math.max(...videos.map((info) => info.frameRate)) : null;
+  const frameRate = knownRate ?? (hasEffects ? DEFAULT_FRAME_RATE : null);
+  const changesRate = Boolean(frameRate) && (hasEffects || sections.some(({ speed }) => speed !== 1) || videos.some((info) => info.frameRate !== frameRate));
   const bitrate = Math.max(...videos.map((info) => info.bitrate ?? 0));
   const frame = videos.every((info) => info.width && info.height) ? getFrameSize(videos, vertical) : null;
-  if (vertical && !frame) {
+  if ((vertical || hasEffects) && !frame) {
     throw new Error("Couldn't read the size of this clip's video.");
   }
 
@@ -170,7 +173,7 @@ async function renderSections(clipPath, sections, outputPath, { getInfo, mix, ve
   });
   const duration = parts.reduce((total, { length, gap }) => total + length + gap, 0);
   const layerRate = frameRate ?? DEFAULT_FRAME_RATE;
-  const frameTimes = drawnLayers.length
+  const frameTimes = drawnLayers.length || hasEffects
     ? getFrameTimes(sections, ({ screen }) => infos.get(screen?.path ?? clipPath).frameRate ?? layerRate, layerRate)
     : [];
   const layers = await Promise.all(drawnLayers.map((layer, index) => (
@@ -215,7 +218,10 @@ async function renderSections(clipPath, sections, outputPath, { getInfo, mix, ve
 
   const labels = parts.map((_part, index) => (hasAudio ? `[v${index}][a${index}]` : `[v${index}]`)).join("");
   const getVideoLabel = (layer) => (layer === layers.length ? "[video]" : `[under${layer}]`);
-  filters.push(`${labels}concat=n=${parts.length}:v=1:a=${hasAudio ? 1 : 0}${getVideoLabel(0)}${hasAudio ? "[joined]" : ""}`);
+  filters.push(`${labels}concat=n=${parts.length}:v=1:a=${hasAudio ? 1 : 0}${hasEffects ? "[plain]" : getVideoLabel(0)}${hasAudio ? "[joined]" : ""}`);
+  if (hasEffects) {
+    filters.push(...buildEffectFilters(effects, { frame, frameTimes, frameRate, exactRate: getExactRate(frameRate) }, "[plain]", getVideoLabel(0)));
+  }
   layers.forEach(({ left, top, listPath }, index) => {
     command.input(listPath).inputOptions(["-f concat", "-safe 0"]);
     filters.push(`[${inputs++}:v:0]format=yuva420p[layer${index}]`, `${getVideoLabel(index)}[layer${index}]overlay=${left}:${top}${getVideoLabel(index + 1)}`);
@@ -262,12 +268,12 @@ async function renderSections(clipPath, sections, outputPath, { getInfo, mix, ve
   return duration;
 }
 
-export async function renderClip(clipPath, sections, outputPath, { getInfo, mix = null, vertical = false, layers = [], sounds = [], signal = null, onProgress = () => {} }) {
+export async function renderClip(clipPath, sections, outputPath, { getInfo, mix = null, vertical = false, layers = [], effects = [], sounds = [], signal = null, onProgress = () => {} }) {
   const joined = joinSections(sections);
-  if (needsEncoding(sections, vertical, layers.length > 0)) {
+  if (needsEncoding(sections, vertical, layers.length > 0 || effects.length > 0)) {
     const layersDir = layers.length ? await fs.promises.mkdtemp(path.join(os.tmpdir(), "clipx-layers-")) : null;
     try {
-      return await renderSections(clipPath, joined, outputPath, { getInfo, mix, vertical, layers, layersDir, sounds, signal, onProgress });
+      return await renderSections(clipPath, joined, outputPath, { getInfo, mix, vertical, layers, layersDir, effects, sounds, signal, onProgress });
     } finally {
       if (layersDir) {
         await fs.promises.rm(layersDir, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 })
