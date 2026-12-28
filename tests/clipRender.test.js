@@ -148,6 +148,53 @@ function assertClose(actual, expected, tolerance = 0.06) {
   actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) <= tolerance, `${JSON.stringify(actual)} isn't ${JSON.stringify(expected)}`));
 }
 
+async function getPeak(filePath, start, duration) {
+  const { stderr } = await run(ffmpegPath, ["-hide_banner", "-i", filePath, "-af", `atrim=start=${start}:duration=${duration},volumedetect`, "-f", "null", "-"]);
+  return Number(/max_volume: ([-\d.]+) dB/.exec(stderr)[1]);
+}
+
+async function makeSound() {
+  const soundPath = path.join(dir, "sound.wav");
+  await run(ffmpegPath, ["-y", "-f", "lavfi", "-i", "sine=frequency=990:duration=2,volume=4", "-ac", "1", soundPath]);
+  return { path: soundPath, name: "sound", from: 0, gain: 1, fadeIn: 0, fadeOut: 0 };
+}
+
+test("adding sounds to a trim copies the video, with or without the clip's own sound", async () => {
+  const sound = { ...(await makeSound()), at: 1.5, length: 0.5 };
+  const render = async (name, source, section, hasAudio) => {
+    const outputPath = path.join(dir, name);
+    await renderClip(source, [{ start: 1, end: 3, at: 1, ...section }], outputPath, { getInfo: async () => ({ ...(await getInfo()), hasAudio }), sounds: [sound] });
+    assert.deepEqual(await getStreams(outputPath), ["Video mpeg4", "Audio aac"]);
+    assert.ok(Math.abs((await getDuration(outputPath, "a")) - 2) < 0.05);
+    return outputPath;
+  };
+
+  const mutedPath = await render("sound-muted.mp4", clipPath, { muted: true }, true);
+  const mixedPath = await render("sound-mixed.mp4", clipPath, {}, true);
+  const silentPath = await render("sound-silent.mp4", screenPath, {}, false);
+  const screenAudioPath = await render("sound-screen.mp4", clipPath, { screen: { path: screenPath, shift: -1.5 } }, true);
+  assertClose((await getSilences(mutedPath)).flat(), [0, 0.5, 1, 2]);
+  assertClose((await getSilences(silentPath)).flat(), [0, 0.5, 1, 2]);
+  assert.deepEqual(await getSilences(mixedPath), []);
+  assertClose((await getSilences(screenAudioPath)).flat(), [0, 0.5]);
+  assertClose([await getPeak(mutedPath, 0.6, 0.3)], [await getPeak(sound.path, 0.6, 0.3)], 0.5);
+});
+
+test("sounds keep their place over cuts and gaps, with their own trim, volume and fades", async () => {
+  const sound = await makeSound();
+  const outputPath = await renderCounted([{ start: 0, end: 1, at: 1, muted: true }, { start: 2, end: 3, at: 3, speed: 0.5, muted: true }], "sounds.mp4", {
+    sounds: [
+      { ...sound, at: 0.5, from: 0.2, length: 0.9 },
+      { ...sound, at: 1.8, length: 1.6, gain: 0.5, fadeIn: 0.8 },
+      { ...sound, at: 4.5, length: 1.5 },
+    ],
+  });
+  assert.ok(Math.abs((await getDuration(outputPath, "a")) - 4) < 0.05);
+  assertClose((await getSilences(outputPath)).flat(), [0.4, 0.8, 2.4, 3.5]);
+  const loud = await getPeak(outputPath, 0.1, 0.2);
+  assertClose([await getPeak(outputPath, 2, 0.3) - loud, await getPeak(outputPath, 1.15, 0.05) - loud], [-6, -12], 1);
+});
+
 test("each part plays at its own speed for its exact length", async () => {
   const outputPath = await renderCounted([
     { start: 0, end: 1, at: 0 },

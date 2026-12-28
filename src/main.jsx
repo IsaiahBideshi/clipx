@@ -26,7 +26,7 @@ createRoot(document.getElementById('root')).render(
             if (scope === "localFiles" && resource === "options") {
               return false;
             }
-            if (scope === "gifs") {
+            if (scope === "gifs" || scope === "sounds") {
               return false;
             }
             if (scope === "library" && (resource === "clipThumb" || resource === "users")) {

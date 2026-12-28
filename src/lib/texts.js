@@ -5,6 +5,7 @@ import { clamp } from "./timeline.js";
 
 const MIN_NEW_LENGTH = 0.2;
 const SHORT_TEXT_LENGTH = 0.05;
+const MUSIC_SECONDS = 20;
 export const TEXT_SIZES = { text: [0.03, 0.3], subtitle: [0.03, 0.3], image: [0.05, 2] };
 export const TEXT_FONTS = [
   { name: "Segoe UI", label: "Clean", weight: 700 },
@@ -24,6 +25,7 @@ const NEW_TEXTS = {
   text: { text: "Your text", x: 0.5, y: 0.5, size: 0.1, font: "Segoe UI", color: "#ffffff", look: "outline" },
   subtitle: { text: "Subtitle", x: 0.5, y: 0.88, size: 0.06, font: "Segoe UI", color: "#ffffff", look: "outline" },
   image: { x: 0.5, y: 0.5, size: 0.5 },
+  sound: { from: 0, volume: 100, fadeIn: 0, fadeOut: 0 },
 };
 
 export function getTextEnd({ at, length }) {
@@ -32,11 +34,21 @@ export function getTextEnd({ at, length }) {
 
 export function getVisibleTexts(texts, time) {
   return texts
-    .filter((item) => time >= item.at - FRAME_MIDDLE_SECONDS && time < getTextEnd(item) - FRAME_MIDDLE_SECONDS)
+    .filter((item) => item.kind !== "sound" && time >= item.at - FRAME_MIDDLE_SECONDS && time < getTextEnd(item) - FRAME_MIDDLE_SECONDS)
     .sort((a, b) => (b.kind === "image") - (a.kind === "image"));
 }
 
+function addSound(texts, time, start, end, sound) {
+  const at = end - time < Math.min(MIN_NEW_LENGTH, sound.duration) ? Math.max(start, end - sound.duration) : Math.max(start, time);
+  const length = Math.min(sound.duration, end - at);
+  return [...texts, { kind: "sound", ...NEW_TEXTS.sound, music: sound.duration >= MUSIC_SECONDS, ...sound, at, length }];
+}
+
 export function addText(texts, kind, time, start, end, more = {}) {
+  if (kind === "sound") {
+    return addSound(texts, time, start, end, more);
+  }
+
   const latest = Math.max(start, end - DEFAULT_TEXT_LENGTH);
   const length = Math.min(DEFAULT_TEXT_LENGTH, end - start);
   const same = texts.filter((item) => item.kind === kind).sort((a, b) => a.at - b.at);
@@ -70,17 +82,19 @@ export function changeText(texts, index, patch) {
 
 export function getTextRange(texts, index, edge, total, minLength) {
   const item = texts[index];
+  const shortest = Math.min(minLength, item.length);
   const others = item.kind === "subtitle" ? texts.filter((other) => other !== item && other.kind === item.kind) : [];
+  const [first, last] = item.kind === "sound" ? [item.at - item.from, item.at - item.from + item.duration] : [0, total];
   if (edge === "start") {
-    const latest = getTextEnd(item) - minLength;
-    return [Math.min(latest, Math.max(0, ...others.map(getTextEnd).filter((end) => end <= item.at + TOUCHING_SECONDS))), latest];
+    const latest = getTextEnd(item) - shortest;
+    return [Math.min(latest, Math.max(0, first, ...others.map(getTextEnd).filter((end) => end <= item.at + TOUCHING_SECONDS))), latest];
   }
-  const earliest = item.at + minLength;
-  return [earliest, Math.max(earliest, Math.min(total, ...others.map(({ at }) => at).filter((at) => at >= getTextEnd(item) - TOUCHING_SECONDS)))];
+  const earliest = item.at + shortest;
+  return [earliest, Math.max(earliest, Math.min(total, last, ...others.map(({ at }) => at).filter((at) => at >= getTextEnd(item) - TOUCHING_SECONDS)))];
 }
 
-export function getTextRows(texts) {
-  return ["text", "subtitle", "image"].flatMap((kind) => {
+export function getTextRows(texts, kinds = ["text", "subtitle", "image"]) {
+  return kinds.flatMap((kind) => {
     const rows = [];
     texts.forEach((item, index) => {
       if (item.kind !== kind) {
@@ -100,13 +114,13 @@ function isInside(time, part) {
 
 function carryTexts(texts, before, after) {
   return texts.map((item) => {
-    const from = before.find((part) => isInside(item.at, part));
+    const from = !item.music && before.find((part) => isInside(item.at, part));
     const to = from && after.find((part) => part.index === from.index);
     if (!to) {
       return item;
     }
     const at = to.at + (from.start + (item.at - from.at) * from.speed - to.start) / to.speed;
-    const scales = item.length > SHORT_TEXT_LENGTH && getTextEnd(item) <= getSectionEnd(from) + TOUCHING_SECONDS;
+    const scales = item.kind !== "sound" && item.length > SHORT_TEXT_LENGTH && getTextEnd(item) <= getSectionEnd(from) + TOUCHING_SECONDS;
     const length = scales ? (item.length * from.speed) / to.speed : item.length;
     return { ...item, at, length };
   });
@@ -124,7 +138,8 @@ export function deletePart({ sections, texts }, next, index, duration) {
     .filter((part) => part !== deleted)
     .map((part) => ({ ...part, index: part.index > index ? part.index - 1 : part.index }));
   const kept = texts
-    .map((item) => ({
+    .filter((item) => item.kind !== "sound" || item.music || !isInside(item.at, deleted))
+    .map((item) => (item.kind === "sound" ? item : {
       ...item,
       at: isInside(item.at, deleted) ? end : item.at,
       length: item.length - Math.max(0, Math.min(getTextEnd(item), end) - Math.max(item.at, deleted.at)),
@@ -141,6 +156,7 @@ export function getShownTexts(texts, sections) {
   const start = sections[0].at;
   const end = getSectionEnd(sections[sections.length - 1]);
   return texts.filter((item) => (
+    item.kind !== "sound" &&
     (item.kind === "image" || item.text.trim()) &&
     Math.min(end, getTextEnd(item)) - Math.max(start, item.at) > TOUCHING_SECONDS
   ));

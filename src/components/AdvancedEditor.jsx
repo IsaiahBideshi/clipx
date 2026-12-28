@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button, IconButton, Tab, Tabs, Tooltip } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import ContentCutIcon from "@mui/icons-material/ContentCut";
@@ -15,6 +16,7 @@ import EditorTimeline from "./EditorTimeline.jsx";
 import ImageOptions from "./ImageOptions.jsx";
 import PartOptions from "./PartOptions.jsx";
 import ScreenStage from "./ScreenStage.jsx";
+import SoundOptions from "./SoundOptions.jsx";
 import TextLayer from "./TextLayer.jsx";
 import TextOptions from "./TextOptions.jsx";
 import VideoPlayer from "./VideoPlayer.jsx";
@@ -25,12 +27,15 @@ import { isTextEntryActive } from "../lib/hotkeys.js";
 import { importImage } from "../lib/images.js";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
 import { changeSection, closeGap, deleteSection, getSectionEnd, locateTime, moveSection, resolveSections, setSectionSpeed, splitSection, trimSection } from "../lib/sections.js";
+import { importSound, isSoundFile } from "../lib/sounds.js";
 import { addText, changeParts, changeText, deletePart, getVisibleTexts } from "../lib/texts.js";
 import { clamp } from "../lib/timeline.js";
 import { toClipxUrl } from "../lib/trackMix.js";
 import "./advancededitor.css";
 
 const END_GAP = 0.01;
+const ITEM_TABS = { text: "text", subtitle: "text", image: "images", sound: "audio" };
+const ITEM_NAMES = { text: "text", subtitle: "text", image: "image", sound: "sound" };
 const DRAFT_STATUS_LABELS = { saved: "Draft saved", failed: "Couldn't save the draft" };
 
 function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSaveQueueEvent, onUploadQueueEvent, triggerClipIndexRefresh, authSession, uploading, saving }) {
@@ -38,21 +43,23 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   const [tab, setTab] = useState("edit");
   const [selected, setSelected] = useState(null);
   const [selectedText, setSelectedText] = useState(null);
-  const [imageError, setImageError] = useState(null);
+  const [fileError, setFileError] = useState(null);
   const textInputRef = useRef(null);
   const insertRef = useRef(null);
   const { volume, muted, setVolume, setMuted } = usePlayerPrefs();
   const { details, ...savedEdit } = draft;
   const { history, edit, change, undo, redo } = useEditHistory(savedEdit);
-  const playback = useClipPlayback(playerRef, clip, { sections: edit.sections, levels: edit.levels, vertical: edit.vertical, volume, muted });
-  const { group, mix, mixTracks, views, multiScreen, homePath, playheadPart, frontView, screen, currentTime, duration, seek } = playback;
+  const playback = useClipPlayback(playerRef, clip, { sections: edit.sections, texts: edit.texts, levels: edit.levels, vertical: edit.vertical, volume, muted });
+  const { group, mix, levelTracks, views, multiScreen, homePath, playheadPart, frontView, screen, currentTime, duration, seek } = playback;
 
+  const queryClient = useQueryClient();
   const currentText = edit.texts[selectedText];
+  const currentTab = currentText && ITEM_TABS[currentText.kind];
   const inGap = selected === null && playback.inGap;
   const currentPart = playback.sections.find(({ index }) => index === selected) ?? (inGap ? null : playheadPart);
   let deleteTitle = "Split the clip to delete a part";
   if (currentText) {
-    deleteTitle = `Delete the selected ${currentText.kind === "image" ? "image" : "text"} (Delete)`;
+    deleteTitle = `Delete the selected ${ITEM_NAMES[currentText.kind]} (Delete)`;
   } else if (edit.sections.length > 1) {
     deleteTitle = inGap ? "Close this gap (Delete)" : "Delete the highlighted part (Delete)";
   }
@@ -68,7 +75,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   function selectText(index, { kind } = edit.texts[index]) {
     setSelected(null);
     setSelectedText(index);
-    setTab(kind === "image" ? "images" : "text");
+    setTab(ITEM_TABS[kind]);
   }
 
   function changeSections(next, from = edit) {
@@ -94,6 +101,10 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   }
 
   function showText(item) {
+    if (item.kind === "sound") {
+      return;
+    }
+
     const isShownAt = (time) => getVisibleTexts([item], time).length > 0;
     if (!isShownAt(playback.getFrameTime() ?? currentTime)) {
       const first = playback.getFrameTime(item.at);
@@ -126,17 +137,27 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
       return;
     }
 
-    setImageError(null);
+    setFileError(null);
+    const sounds = files.filter(isSoundFile);
+    await importFiles("image", files.filter((file) => !sounds.includes(file)), importImage, at);
+    await importFiles("sound", sounds, importSound, at);
+  }
+
+  async function importFiles(kind, files, importFile, at) {
     try {
       const items = [];
       for (const file of files) {
-        items.push(await importImage(file));
+        items.push(await importFile(file));
       }
-      insertRef.current("image", items, at);
+      if (items.length) {
+        insertRef.current(kind, items, at);
+      }
     } catch (error) {
-      console.error("Failed to add an image:", error);
-      setImageError(error.message);
-      setTab("images");
+      console.error(`Failed to add a file (${kind}):`, error);
+      setFileError({ tab: ITEM_TABS[kind], message: error.message });
+      setTab(ITEM_TABS[kind]);
+    } finally {
+      queryClient.invalidateQueries({ queryKey: ["sounds"] });
     }
   }
 
@@ -342,7 +363,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
             <Tab label="Edit" value="edit" />
             <Tab label="Text" value="text" />
             <Tab label="Images" value="images" />
-            {mixTracks.length > 0 && <Tab label="Audio" value="audio" />}
+            <Tab label="Audio" value="audio" />
             <Tab label="Publish" value="publish" />
           </Tabs>
           {tab === "edit" && (
@@ -358,7 +379,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
           )}
           {tab === "text" && (
             <TextOptions
-              item={currentText?.kind === "image" ? null : currentText}
+              item={currentTab === "text" ? currentText : null}
               inputRef={textInputRef}
               onAdd={insert}
               onChange={changeCurrentText}
@@ -367,22 +388,37 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
           )}
           {tab === "images" && (
             <ImageOptions
-              item={currentText?.kind === "image" ? currentText : null}
-              error={imageError}
+              item={currentTab === "images" ? currentText : null}
+              error={fileError?.tab === "images" ? fileError.message : null}
               onFiles={addFiles}
               onAdd={({ src, name, ratio }) => insert("image", [{ src, name, ratio }])}
               onChange={changeCurrentText}
               onDelete={deleteCurrent}
             />
           )}
-          {tab === "audio" && mixTracks.length > 0 && (
-            <AudioMixer
-              alwaysOpen
-              tracks={mixTracks}
-              levels={edit.levels}
-              game={group?.manifest?.game}
-              onChange={(update) => change((current) => ({ ...current, levels: typeof update === "function" ? update(current.levels) : update }))}
-            />
+          {tab === "audio" && (
+            <SoundOptions
+              item={currentTab === "audio" ? currentText : null}
+              error={fileError?.tab === "audio" ? fileError.message : null}
+              volume={muted ? 0 : volume}
+              onFiles={addFiles}
+              onAdd={(sound) => insert("sound", [sound])}
+              onChange={changeCurrentText}
+              onDelete={deleteCurrent}
+            >
+              {levelTracks.length > 0 && (
+                <>
+                  <h5>Volumes</h5>
+                  <AudioMixer
+                    alwaysOpen
+                    tracks={levelTracks}
+                    levels={edit.levels}
+                    game={group?.manifest?.game}
+                    onChange={(update) => change((current) => ({ ...current, levels: typeof update === "function" ? update(current.levels) : update }))}
+                  />
+                </>
+              )}
+            </SoundOptions>
           )}
           <div hidden={tab !== "publish"}>
             <UploadMenu
@@ -394,6 +430,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
               mixedScreens={playback.mixedScreens}
               vertical={edit.vertical}
               texts={edit.texts}
+              levels={edit.levels}
               frame={playback.frame}
               sections={playback.fileSections}
               timelineLoaded={playback.timelineLoaded}
@@ -419,6 +456,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
         sections={playback.sections}
         edit={edit}
         texts={edit.texts}
+        sounds={playback.sounds}
         selected={selected}
         selectedText={selectedText}
         onSeek={seek}
@@ -438,7 +476,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
         </Tooltip>
         <Tooltip title={deleteTitle}>
           <span>
-            <IconButton size="small" aria-label={currentText?.kind === "image" ? "Delete image" : currentText ? "Delete text" : inGap ? "Close gap" : "Delete part"} disabled={!currentText && edit.sections.length < 2} onClick={deleteCurrent}>
+            <IconButton size="small" aria-label={currentText ? `Delete ${ITEM_NAMES[currentText.kind]}` : inGap ? "Close gap" : "Delete part"} disabled={!currentText && edit.sections.length < 2} onClick={deleteCurrent}>
               <DeleteOutlineIcon fontSize="small" />
             </IconButton>
           </span>

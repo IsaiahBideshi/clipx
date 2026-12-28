@@ -102,6 +102,13 @@ function getDb() {
       path TEXT PRIMARY KEY,
       draft_json TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS sounds (
+      file TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      duration REAL NOT NULL,
+      added_at_ms REAL NOT NULL
+    );
   `);
 
   const columns = new Set(db.prepare("PRAGMA table_info(clips)").all().map((column) => column.name));
@@ -399,6 +406,18 @@ export function saveClipDraft(clipPath, draft) {
   } else {
     getDb().prepare("DELETE FROM clip_drafts WHERE path = ?").run(normalizedPath);
   }
+}
+
+export function listSounds() {
+  return getDb().prepare("SELECT file, name, duration FROM sounds ORDER BY added_at_ms DESC").all();
+}
+
+export function addSound({ file, name, duration }) {
+  getDb().prepare("INSERT OR REPLACE INTO sounds (file, name, duration, added_at_ms) VALUES (?, ?, ?, ?)").run(file, name, duration, Date.now());
+}
+
+export function removeSound(file) {
+  getDb().prepare("DELETE FROM sounds WHERE file = ?").run(file);
 }
 
 export function forgetClip(clipPath) {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useItemFiles } from "./itemFiles.js";
 
 export const IMAGE_TYPES = "image/png,image/jpeg,image/webp,image/gif";
 
@@ -78,34 +78,16 @@ export async function loadImage({ src, name }) {
   }
 }
 
+async function loadFrames(item) {
+  return { frames: await loadImage(item) };
+}
+
+function closeFrames({ frames = [] }) {
+  frames.forEach(({ picture }) => picture.close());
+}
+
 export function useImages(items) {
-  const [images, setImages] = useState({});
-  const loadsRef = useRef(new Map());
-
-  useEffect(() => {
-    const loads = loadsRef.current;
-    const used = new Map(items.filter(({ kind }) => kind === "image").map((item) => [item.src, item]));
-    for (const [src, load] of loads) {
-      if (!used.has(src)) {
-        loads.delete(src);
-        load.then(({ frames = [] }) => frames.forEach(({ picture }) => picture.close()));
-        setImages(({ [src]: _unused, ...left }) => left);
-      }
-    }
-    for (const [src, item] of used) {
-      if (!loads.has(src)) {
-        const load = loadImage(item).then((frames) => ({ frames }), () => ({ failed: true }));
-        loads.set(src, load);
-        load.then((image) => {
-          if (loads.get(src) === load) {
-            setImages((current) => ({ ...current, [src]: image }));
-          }
-        });
-      }
-    }
-  }, [items]);
-
-  return images;
+  return useItemFiles(items, "image", loadFrames, closeFrames);
 }
 
 export async function importImage(file) {

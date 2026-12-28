@@ -14,7 +14,9 @@ import { getIndexedClipData, setIndexedClipMetadata, markIndexedClipMissing, get
 import { CLIP_MANIFEST_NAME, getManifestFile, keepManifestFile, removeManifestFile, renameManifestFile } from "../utils/clipManifest.js";
 import { renderClip, killOnAbort, lowerPriority } from "../utils/clipRender.js";
 import { areLayersValid, areValidSections } from "../utils/clipSections.js";
+import { areSoundsValid } from "../utils/clipSounds.js";
 import { copyScreenAudio } from "../utils/screenAudio.js";
+import { checkClipSounds } from "./clipSoundService.js";
 import { getSupabaseAccessToken } from "../ipc/authStorage.js";
 
 ffmpeg.setFfmpegPath(resolveFfmpegPath(ffmpegPath));
@@ -188,6 +190,11 @@ export async function saveClip(options, onProgress = () => {}, signal = null) {
   if (!areLayersValid(layers)) {
     throw new TypeError("save-clip: Invalid layers");
   }
+  const sounds = options.sounds ?? [];
+  if (!areSoundsValid(sounds)) {
+    throw new TypeError("save-clip: Invalid sounds");
+  }
+  await checkClipSounds(sounds);
 
   const sections = resolveScreens(videoPath, options.sections);
   const sourceDir = path.dirname(videoPath);
@@ -207,7 +214,7 @@ export async function saveClip(options, onProgress = () => {}, signal = null) {
   let duration = 0;
   savingPaths.add(outputPath);
   try {
-    duration = await renderClip(videoPath, sections, partPath, { getInfo: getMediaInfo, mix: options.mix, vertical: options.vertical === true, layers, signal, onProgress });
+    duration = await renderClip(videoPath, sections, partPath, { getInfo: getMediaInfo, mix: options.mix, vertical: options.vertical === true, layers, sounds, signal, onProgress });
     signal?.throwIfAborted();
     await renameWithRetry(partPath, outputPath);
   } catch (error) {
@@ -261,6 +268,11 @@ export async function uploadClip(app, options, onProgress = () => {}, signal = n
   if (!areLayersValid(layers)) {
     throw new TypeError("upload-clip: Invalid layers");
   }
+  const sounds = options.sounds ?? [];
+  if (!areSoundsValid(sounds)) {
+    throw new TypeError("upload-clip: Invalid sounds");
+  }
+  await checkClipSounds(sounds);
 
   const tempDir = path.join(app.getPath("temp"), "clipx", "uploads");
   await fs.promises.mkdir(tempDir, { recursive: true });
@@ -279,6 +291,7 @@ export async function uploadClip(app, options, onProgress = () => {}, signal = n
       mix: options.mix,
       vertical: options.vertical === true,
       layers,
+      sounds,
       signal,
       onProgress: (percent) => {
         encoded = true;

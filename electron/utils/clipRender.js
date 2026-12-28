@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import ffmpeg from "fluent-ffmpeg";
 import { buildAudioFilter, buildAudioOutputOptions, MIX_LIMITER } from "./audioMix.js";
+import { buildSilence, buildSoundFilters } from "./clipSounds.js";
 import { FRAME_MIDDLE_SECONDS, getFrameSize, getPartFrames, joinSections, needsEncoding } from "./clipSections.js";
 
 const DECODER_THREADS = 2;
@@ -27,7 +28,21 @@ export function lowerPriority(command) {
   });
 }
 
-export async function renderClipSegment(videoPath, startTime, endTime, outputPath, mix = null, screen = null, signal = null, muted = false) {
+function buildSoundOutputOptions(sounds, duration, mix, audioInput, muted) {
+  const base = muted
+    ? `${buildSilence(duration)}[base]`
+    : `${buildAudioFilter(mix, audioInput, "a")},aresample=async=1:first_pts=0,apad,atrim=duration=${duration.toFixed(6)}[base]`;
+  return [
+    "-filter_complex", [base, ...buildSoundFilters(sounds.list, audioInput + 1, sounds.start, "[base]", "[sounds]"), `[sounds]${MIX_LIMITER}[mix]`].join(";"),
+    "-map", "0:v:0",
+    "-map", "[mix]",
+    "-c:v", "copy",
+    "-c:a", "aac",
+    "-b:a", "192k",
+  ];
+}
+
+export async function renderClipSegment(videoPath, startTime, endTime, outputPath, mix = null, screen = null, signal = null, muted = false, sounds = null) {
   await new Promise((resolve, reject) => {
     const command = killOnAbort(ffmpeg(videoPath), signal).setStartTime(startTime);
     if (screen) {
@@ -39,11 +54,14 @@ export async function renderClipSegment(videoPath, startTime, endTime, outputPat
         command.inputOptions(["-itsoffset", String(-audioStart)]);
       }
     }
+    const audioInput = screen ? 1 : 0;
+    const withoutSounds = muted ? ["-map", "0:v:0", "-c", "copy"] : buildAudioOutputOptions(mix, audioInput);
+    sounds?.list.forEach((sound) => command.input(sound.path));
     command
       .setDuration(endTime - startTime)
       .output(outputPath)
       .format("mp4")
-      .outputOptions([...(muted ? ["-map", "0:v:0", "-c", "copy"] : buildAudioOutputOptions(mix, screen ? 1 : 0)), "-movflags +faststart"])
+      .outputOptions([...(sounds ? buildSoundOutputOptions(sounds, endTime - startTime, mix, audioInput, muted) : withoutSounds), "-movflags +faststart"])
       .on("end", resolve)
       .on("error", reject)
       .run();
@@ -132,11 +150,12 @@ async function writeLayer(dir, { left, top, pngs, spans }, name) {
   return { left, top, listPath };
 }
 
-async function renderSections(clipPath, sections, outputPath, { getInfo, mix, vertical, layers: drawnLayers, layersDir, signal, onProgress }) {
+async function renderSections(clipPath, sections, outputPath, { getInfo, mix, vertical, layers: drawnLayers, layersDir, sounds, signal, onProgress }) {
   const videoPaths = [...new Set(sections.map(({ screen }) => screen?.path ?? clipPath))];
   const infos = new Map(await Promise.all([...new Set([clipPath, ...videoPaths])].map(async (filePath) => [filePath, await getInfo(filePath)])));
   const videos = videoPaths.map((filePath) => infos.get(filePath));
   const { hasAudio } = infos.get(clipPath);
+  const hasSound = hasAudio || sounds.length > 0;
   const frameRate = videos.every((info) => info.frameRate) ? Math.max(...videos.map((info) => info.frameRate)) : null;
   const changesRate = Boolean(frameRate) && (sections.some(({ speed }) => speed !== 1) || videos.some((info) => info.frameRate !== frameRate));
   const bitrate = Math.max(...videos.map((info) => info.bitrate ?? 0));
@@ -201,8 +220,15 @@ async function renderSections(clipPath, sections, outputPath, { getInfo, mix, ve
     command.input(listPath).inputOptions(["-f concat", "-safe 0"]);
     filters.push(`[${inputs++}:v:0]format=yuva420p[layer${index}]`, `${getVideoLabel(index)}[layer${index}]overlay=${left}:${top}${getVideoLabel(index + 1)}`);
   });
-  if (hasAudio) {
-    filters.push(`[joined]${mix ? MIX_LIMITER : "anull"}[audio]`);
+  if (sounds.length) {
+    if (!hasAudio) {
+      filters.push(`${buildSilence(duration)}[joined]`);
+    }
+    filters.push(...buildSoundFilters(sounds, inputs, sections[0].at, "[joined]", "[sounds]"));
+    sounds.forEach((sound) => command.input(sound.path));
+  }
+  if (hasSound) {
+    filters.push(`${sounds.length ? "[sounds]" : "[joined]"}${mix || sounds.length ? MIX_LIMITER : "anull"}[audio]`);
   }
 
   await new Promise((resolve, reject) => {
@@ -213,7 +239,7 @@ async function renderSections(clipPath, sections, outputPath, { getInfo, mix, ve
       .format("mp4")
       .outputOptions([
         "-map [video]",
-        ...(hasAudio ? ["-map [audio]", "-c:a aac", "-b:a 192k"] : []),
+        ...(hasSound ? ["-map [audio]", "-c:a aac", "-b:a 192k"] : []),
         "-c:v libx264",
         "-preset veryfast",
         "-crf 18",
@@ -236,12 +262,12 @@ async function renderSections(clipPath, sections, outputPath, { getInfo, mix, ve
   return duration;
 }
 
-export async function renderClip(clipPath, sections, outputPath, { getInfo, mix = null, vertical = false, layers = [], signal = null, onProgress = () => {} }) {
+export async function renderClip(clipPath, sections, outputPath, { getInfo, mix = null, vertical = false, layers = [], sounds = [], signal = null, onProgress = () => {} }) {
   const joined = joinSections(sections);
   if (needsEncoding(sections, vertical, layers.length > 0)) {
     const layersDir = layers.length ? await fs.promises.mkdtemp(path.join(os.tmpdir(), "clipx-layers-")) : null;
     try {
-      return await renderSections(clipPath, joined, outputPath, { getInfo, mix, vertical, layers, layersDir, signal, onProgress });
+      return await renderSections(clipPath, joined, outputPath, { getInfo, mix, vertical, layers, layersDir, sounds, signal, onProgress });
     } finally {
       if (layersDir) {
         await fs.promises.rm(layersDir, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 })
@@ -250,7 +276,8 @@ export async function renderClip(clipPath, sections, outputPath, { getInfo, mix 
     }
   }
 
-  const [{ start, end, screen, muted }] = joined;
+  const [{ start, end, at, screen, muted }] = joined;
+  const silent = muted || (sounds.length > 0 && !(await getInfo(clipPath)).hasAudio);
   await renderClipSegment(
     screen?.path ?? clipPath,
     start,
@@ -259,7 +286,8 @@ export async function renderClip(clipPath, sections, outputPath, { getInfo, mix 
     mix,
     screen && { audioPath: clipPath, shift: screen.shift },
     signal,
-    muted
+    silent,
+    sounds.length ? { list: sounds, start: at } : null
   );
   return end - start;
 }

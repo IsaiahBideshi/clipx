@@ -6,6 +6,7 @@ import { buildMix, getMixTracks } from "../../electron/utils/audioMix.js";
 import { getManifestFile } from "../../electron/utils/clipManifest.js";
 import { getFrameSize, joinSections } from "../../electron/utils/clipSections.js";
 import { CENTER_CROP, getFrameLength, getFrameTime, getSectionEnd, getTrimRange, locateTime, resolveSections, toFileSections } from "./sections.js";
+import { getSoundTracks, useSoundPlayer } from "./sounds.js";
 import { clamp, getFrameStep } from "./timeline.js";
 
 const DEFAULT_FRAME_RATE = 60;
@@ -38,7 +39,7 @@ function useMediaInfo(paths) {
   return files;
 }
 
-export function useClipPlayback(playerRef, clip, { sections: editedSections, levels, vertical = false, volume, muted }) {
+export function useClipPlayback(playerRef, clip, { sections: editedSections, texts, levels, vertical = false, volume, muted }) {
   const isSavedClip = clip.collection === "saved";
   const [group, setGroup] = useState(null);
   const [currentTime, setCurrentTime] = useState(0);
@@ -46,6 +47,7 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, lev
 
   const mixTracks = useMemo(() => getMixTracks(getManifestFile(group?.manifest, clip.name)?.audioTracks), [group, clip.name]);
   const mix = useMemo(() => buildMix(mixTracks, levels), [mixTracks, levels]);
+  const levelTracks = useMemo(() => [...mixTracks, ...getSoundTracks(texts)], [mixTracks, texts]);
 
   const views = useMemo(
     () => (group && !isSavedClip && group.files.some((file) => file.path === clip.path) ? getScreenViews(group.files) : []),
@@ -82,6 +84,8 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, lev
     volume,
     muted
   );
+
+  const sounds = useSoundPlayer(playerRef, texts, { sections: playerSections, levels, volume, muted });
 
   function addFile(part) {
     const path = resolvePath(part.screen);
@@ -190,8 +194,9 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, lev
 
   return {
     group,
-    mixTracks,
+    levelTracks,
     mix,
+    sounds,
     views,
     multiScreen,
     homePath,

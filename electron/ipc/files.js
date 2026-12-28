@@ -2,6 +2,7 @@ import { BrowserWindow, dialog, ipcMain } from "electron";
 
 import { getMediaInfo } from "../utils/ffmpeg.js";
 import { saveClipImage } from "../services/clipImageService.js";
+import { listClipSounds, openSoundSearch, removeClipSound, saveClipSound } from "../services/clipSoundService.js";
 import { searchGifs } from "../services/klipyService.js";
 import { generateThumbnail, scanFolder, openInExplorer } from "../services/fileService.js";
 import { addClipUpload, clipIndexEvents, getClipDraft, getClipGroup, getClipUploadIds, getLocalClipSummary, getOriginalClip, getSavedClip, listLocalClips, markIndexedClipSeen, refreshLocalClipIndex, removeClipUpload, saveClipDraft } from "../services/clipIndexService.js";
@@ -102,6 +103,22 @@ export function registerFileIpcHandlers() {
 
   ipcMain.handle("save-clip-image", async (_event, bytes) => {
     return await saveClipImage(bytes);
+  });
+
+  ipcMain.handle("list-sounds", async () => {
+    return listClipSounds();
+  });
+
+  ipcMain.handle("save-sound", async (_event, sound) => {
+    return await saveClipSound(sound);
+  });
+
+  ipcMain.handle("remove-sound", async (_event, file) => {
+    removeClipSound(file);
+  });
+
+  ipcMain.handle("open-sound-search", async (_event, query) => {
+    await openSoundSearch(query);
   });
 
   ipcMain.handle("search-gifs", async (_event, query, page) => {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import GraphicEqIcon from "@mui/icons-material/GraphicEq";
 import MicIcon from "@mui/icons-material/Mic";
+import MusicNoteIcon from "@mui/icons-material/MusicNote";
 
 export default function TrackIcon({ kind, exe, gameImage }) {
   const [appIcon, setAppIcon] = useState(null);
@@ -26,6 +27,9 @@ export default function TrackIcon({ kind, exe, gameImage }) {
 
   if (kind === "mic") {
     return <MicIcon className="track-icon" fontSize="small" />;
+  }
+  if (kind === "music") {
+    return <MusicNoteIcon className="track-icon" fontSize="small" />;
   }
 
   const image = kind === "game" ? gameImage : appIcon;
