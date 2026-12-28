@@ -7,6 +7,7 @@ import {
   closeGap,
   deleteSection,
   getTrimRange,
+  leaveOutParts,
   locateTime,
   moveSection,
   placeSection,
@@ -186,6 +187,19 @@ test("clips dropped on the timeline go to the nearest place they fit", () => {
   assert.deepEqual(spots(addClips(gap, [B], DURATION, 500)), [[0, 20, 0], [20, 60, 50], [0, 10, 90]]);
   assert.deepEqual(spots(addClips(whole, [B], DURATION, 10)), [[0, 60, 0], [0, 10, 60]]);
   assert.equal(addClips(whole, [B], DURATION)[1].screen, "B2");
+});
+
+test("missing parts stay on the timeline as gaps, also at either end", () => {
+  const parts = resolveSections(split, DURATION);
+  const leaveOut = (...missing) => leaveOutParts(parts, ({ index }) => missing.includes(index));
+  const isGap = (list, ...times) => times.map((time) => locateTime(list, time).gap);
+
+  const ends = leaveOut(0, 2);
+  assert.deepEqual([ends[0].at, ends[ends.length - 1].at], [0, 60]);
+  assert.deepEqual(isGap(ends, 0, 10, 20, 29, 31, 59.9), [true, true, false, false, true, true]);
+  assert.deepEqual(isGap(leaveOut(1), 10, 25, 40), [false, true, false]);
+  assert.deepEqual(leaveOut(), parts);
+  assert.deepEqual(leaveOut(0, 1, 2), []);
 });
 
 test("only parts that follow each other in the recording are saved as one", () => {

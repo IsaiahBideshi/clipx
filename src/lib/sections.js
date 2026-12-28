@@ -39,6 +39,21 @@ export function toFileSections(parts) {
     .filter(({ start, end }) => end > start);
 }
 
+export function leaveOutParts(parts, isMissing) {
+  const found = parts.filter((part) => !isMissing(part));
+  if (!found.length) {
+    return found;
+  }
+
+  const last = parts[parts.length - 1];
+  const toMarker = (part, at) => ({ ...part, end: part.start, at });
+  return [
+    ...(isMissing(parts[0]) ? [toMarker(found[0], parts[0].at)] : []),
+    ...found,
+    ...(isMissing(last) ? [toMarker(found[found.length - 1], getSectionEnd(last))] : []),
+  ];
+}
+
 export function locateTime(parts, time) {
   const found = parts.findIndex((part) => time < getSectionEnd(part));
   const position = found === -1 ? parts.length - 1 : found;

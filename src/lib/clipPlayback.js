@@ -3,9 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toClipxUrl, useTrackMix } from "./trackMix.js";
 import { getHomeView, getScreenViews } from "./screenLayout.js";
 import { buildMix, getLevelKey, getMixTracks } from "../../electron/utils/audioMix.js";
+import { VIDEO_EXTENSIONS } from "../../electron/utils/videoExtensions.js";
 import { getManifestFile } from "../../electron/utils/clipManifest.js";
 import { getFrameSize, joinSections } from "../../electron/utils/clipSections.js";
-import { CENTER_CROP, getFrameLength, getFrameTime, getSectionEnd, getTrimRange, locateTime, resolveSections, toFileSections } from "./sections.js";
+import { CENTER_CROP, getFrameLength, getFrameTime, getSectionEnd, getTrimRange, leaveOutParts, locateTime, resolveSections, toFileSections } from "./sections.js";
 import { getSoundTracks, useSoundPlayer } from "./sounds.js";
 import { clamp, getFrameStep } from "./timeline.js";
 
@@ -30,6 +31,10 @@ export function readMediaInfo(filePath, signal) {
     probe.src = toClipxUrl(filePath);
     signal?.addEventListener("abort", () => finish(null), { once: true });
   });
+}
+
+export function isVideoFile({ name, type }) {
+  return type.startsWith("video/") || VIDEO_EXTENSIONS.some((extension) => name.toLowerCase().endsWith(extension));
 }
 
 export async function readClip(filePath) {
@@ -135,7 +140,7 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, tex
   const frame = getFrameSize(usedFiles.length ? usedFiles : [{ width: 1920, height: 1080 }], vertical);
 
   const shownSections = toFileSections(resolveSections(editedSections, duration || Infinity).map(addFile));
-  const playableSections = shownSections.filter((part) => !files[part.path]?.failed);
+  const playableSections = leaveOutParts(shownSections, (part) => files[part.path]?.failed);
   const playerSections = (playableSections.length ? playableSections : [{ ...sections[0], start: 0, end: Infinity, at: sections[0].offset }])
     .map(({ start, end, at, speed, muted: silent, crop, path, sourcePath, offset }) => (
       { start, end, at, speed, muted: silent, crop: vertical ? crop : CENTER_CROP, offset, path, sourcePath, src: toClipxUrl(path) }

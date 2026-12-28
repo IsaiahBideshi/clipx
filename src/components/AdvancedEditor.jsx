@@ -25,7 +25,7 @@ import TextOptions from "./TextOptions.jsx";
 import VideoPlayer from "./VideoPlayer.jsx";
 import { createEdit, hasEdits, useEditHistory } from "../lib/clipEdit.js";
 import { useClipDraft } from "../lib/clipDraft.js";
-import { getFileTitle, readClip, useClipPlayback } from "../lib/clipPlayback.js";
+import { getFileTitle, isVideoFile, readClip, useClipPlayback } from "../lib/clipPlayback.js";
 import { isTextEntryActive } from "../lib/hotkeys.js";
 import { importImage } from "../lib/images.js";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
@@ -150,7 +150,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
     setPicking(false);
     setFileError(null);
     const sounds = files.filter(isSoundFile);
-    const clips = files.filter((file) => file.type.startsWith("video/") && !sounds.includes(file));
+    const clips = files.filter((file) => isVideoFile(file) && !sounds.includes(file));
     await importFiles("image", files.filter((file) => !sounds.includes(file) && !clips.includes(file)), importImage, at);
     await importFiles("sound", sounds, importSound, at);
     await importFiles("clip", clips, (file) => readClip(window.clipx.getFilePath(file)), at);
