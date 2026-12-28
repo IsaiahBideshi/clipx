@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { getSoundExtension, MAX_SOUND_BYTES, MAX_SOUND_SECONDS, SOUND_EXTENSIONS } from "../../electron/utils/clipSounds.js";
 import { useItemFiles } from "./itemFiles.js";
-import { getSectionEnd, locateTime } from "./sections.js";
+import { isInClip, locateTime } from "./sections.js";
 import { toClipxUrl } from "./trackMix.js";
 
 export const SOUND_TYPES = SOUND_EXTENSIONS.join(",");
@@ -33,14 +33,8 @@ export function getSoundGain({ music, volume }, levels) {
 }
 
 export function getSavedSounds(texts, sections, levels) {
-  if (!sections.length) {
-    return [];
-  }
-
-  const start = sections[0].at;
-  const end = getSectionEnd(sections[sections.length - 1]);
   return texts
-    .filter((item) => item.kind === "sound" && Math.min(end, item.at + item.length) - Math.max(start, item.at) > TOUCHING_SECONDS)
+    .filter((item) => item.kind === "sound" && isInClip(item, sections))
     .map((item) => ({ item, gain: getSoundGain(item, levels) }))
     .filter(({ gain }) => gain > 0)
     .map(({ item: { src, name, at, from, length, fadeIn, fadeOut }, gain }) => ({

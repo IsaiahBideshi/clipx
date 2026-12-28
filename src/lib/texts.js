@@ -1,6 +1,8 @@
+import { getEffectBox, getPixelArea } from "../../electron/utils/clipEffects.js";
 import { FRAME_MIDDLE_SECONDS } from "../../electron/utils/clipSections.js";
+import { NEW_EFFECTS } from "./effects.js";
 import { getImageSpans, loadImage } from "./images.js";
-import { getSectionEnd, resolveSections } from "./sections.js";
+import { getSectionEnd, isInClip, resolveSections } from "./sections.js";
 import { clamp } from "./timeline.js";
 
 const MIN_NEW_LENGTH = 0.2;
@@ -21,6 +23,7 @@ const TOUCHING_SECONDS = 0.001;
 const SHORT_SIDE = 1080;
 const MAX_TEXT_WIDTH = 0.9;
 const LINE_HEIGHT = 1.25;
+const UNDER_TEXT = ["image", "effect"];
 const NEW_TEXTS = {
   text: { text: "Your text", x: 0.5, y: 0.5, size: 0.1, font: "Segoe UI", color: "#ffffff", look: "outline" },
   subtitle: { text: "Subtitle", x: 0.5, y: 0.88, size: 0.06, font: "Segoe UI", color: "#ffffff", look: "outline" },
@@ -32,10 +35,14 @@ export function getTextEnd({ at, length }) {
   return at + length;
 }
 
+function getDepth({ kind }) {
+  return UNDER_TEXT.indexOf(kind);
+}
+
 export function getVisibleTexts(texts, time) {
   return texts
     .filter((item) => item.kind !== "sound" && time >= item.at - FRAME_MIDDLE_SECONDS && time < getTextEnd(item) - FRAME_MIDDLE_SECONDS)
-    .sort((a, b) => (b.kind === "image") - (a.kind === "image"));
+    .sort((a, b) => getDepth(b) - getDepth(a));
 }
 
 function addSound(texts, time, start, end, sound) {
@@ -49,11 +56,12 @@ export function addText(texts, kind, time, start, end, more = {}) {
     return addSound(texts, time, start, end, more);
   }
 
-  const latest = Math.max(start, end - DEFAULT_TEXT_LENGTH);
-  const length = Math.min(DEFAULT_TEXT_LENGTH, end - start);
+  const { seconds = DEFAULT_TEXT_LENGTH, ...effect } = NEW_EFFECTS[more.effect] ?? {};
+  const latest = Math.max(start, end - seconds);
+  const length = Math.min(seconds, end - start);
   const same = texts.filter((item) => item.kind === kind).sort((a, b) => a.at - b.at);
   if (kind !== "subtitle" || !same.length) {
-    return [...texts, { kind, ...NEW_TEXTS[kind], ...more, at: clamp(time, start, latest), length }];
+    return [...texts, { kind, ...NEW_TEXTS[kind], ...effect, ...more, at: clamp(time, start, latest), length }];
   }
 
   let at = Math.max(time, start);
@@ -93,7 +101,7 @@ export function getTextRange(texts, index, edge, total, minLength) {
   return [earliest, Math.max(earliest, Math.min(total, last, ...others.map(({ at }) => at).filter((at) => at >= getTextEnd(item) - TOUCHING_SECONDS)))];
 }
 
-export function getTextRows(texts, kinds = ["text", "subtitle", "image"]) {
+export function getTextRows(texts, kinds = ["text", "subtitle", "image", "effect"]) {
   return kinds.flatMap((kind) => {
     const rows = [];
     texts.forEach((item, index) => {
@@ -149,17 +157,7 @@ export function deletePart({ sections, texts }, next, index, duration) {
 }
 
 export function getShownTexts(texts, sections) {
-  if (!sections.length) {
-    return [];
-  }
-
-  const start = sections[0].at;
-  const end = getSectionEnd(sections[sections.length - 1]);
-  return texts.filter((item) => (
-    item.kind !== "sound" &&
-    (item.kind === "image" || item.text.trim()) &&
-    Math.min(end, getTextEnd(item)) - Math.max(start, item.at) > TOUCHING_SECONDS
-  ));
+  return texts.filter((item) => (item.kind === "image" || item.text?.trim()) && isInClip(item, sections));
 }
 
 export function getTextSpans(texts, sections) {
@@ -241,6 +239,10 @@ function layOutImage({ x, y, size, ratio }, frame) {
 }
 
 export function getTextBox(item, frame) {
+  if (item.kind === "effect") {
+    return getEffectBox(item);
+  }
+
   const { width, height } = getDrawingSize(frame);
   const box = item.kind === "image" ? layOutImage(item, frame) : layOutText(item, frame);
   return { left: box.left / width, top: box.top / height, width: box.width / width, height: box.height / height };
@@ -304,14 +306,8 @@ function createCanvas(width, height) {
 
 async function drawImageLayer(item, start, end, frame) {
   const frames = await loadImage(item);
-  const box = getTextBox(item, frame);
-  const getEdges = (from, size, length) => [
-    clamp(Math.floor((from * length) / 2) * 2, 0, length - 2),
-    clamp(Math.ceil(((from + size) * length) / 2) * 2, 2, length),
-  ];
-  const [left, right] = getEdges(box.left, box.width, frame.width);
-  const [top, bottom] = getEdges(box.top, box.height, frame.height);
-  const canvas = createCanvas(right - left, bottom - top);
+  const { left, top, width, height } = getPixelArea(getTextBox(item, frame), frame);
+  const canvas = createCanvas(width, height);
   const area = { left: left / frame.width, top: top / frame.height, width: canvas.width / frame.width, height: canvas.height / frame.height };
   const spans = getImageSpans(item, frames, start, end);
   const used = [...new Set(spans.map((span) => span.frame))];

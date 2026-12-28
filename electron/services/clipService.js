@@ -13,6 +13,7 @@ import { uploadClipFiles, deleteClipBlobs } from "../utils/clipUpload.js";
 import { getIndexedClipData, setIndexedClipMetadata, markIndexedClipMissing, getWatchedRootForPath, upsertIndexedClip, getCachedThumbnailPath, getClipGroup, forgetClip, moveClipReferences, getClipDraft, saveClipDraft, isIndexedClipNew, getLegacyClipDataPath } from "./clipIndexService.js";
 import { CLIP_MANIFEST_NAME, getManifestFile, keepManifestFile, removeManifestFile, renameManifestFile } from "../utils/clipManifest.js";
 import { renderClip, killOnAbort, lowerPriority } from "../utils/clipRender.js";
+import { areEffectsValid } from "../utils/clipEffects.js";
 import { areLayersValid, areValidSections } from "../utils/clipSections.js";
 import { areSoundsValid } from "../utils/clipSounds.js";
 import { copyScreenAudio } from "../utils/screenAudio.js";
@@ -190,6 +191,10 @@ export async function saveClip(options, onProgress = () => {}, signal = null) {
   if (!areLayersValid(layers)) {
     throw new TypeError("save-clip: Invalid layers");
   }
+  const effects = options.effects ?? [];
+  if (!areEffectsValid(effects)) {
+    throw new TypeError("save-clip: Invalid effects");
+  }
   const sounds = options.sounds ?? [];
   if (!areSoundsValid(sounds)) {
     throw new TypeError("save-clip: Invalid sounds");
@@ -214,7 +219,7 @@ export async function saveClip(options, onProgress = () => {}, signal = null) {
   let duration = 0;
   savingPaths.add(outputPath);
   try {
-    duration = await renderClip(videoPath, sections, partPath, { getInfo: getMediaInfo, mix: options.mix, vertical: options.vertical === true, layers, sounds, signal, onProgress });
+    duration = await renderClip(videoPath, sections, partPath, { getInfo: getMediaInfo, mix: options.mix, vertical: options.vertical === true, layers, effects, sounds, signal, onProgress });
     signal?.throwIfAborted();
     await renameWithRetry(partPath, outputPath);
   } catch (error) {
@@ -268,6 +273,10 @@ export async function uploadClip(app, options, onProgress = () => {}, signal = n
   if (!areLayersValid(layers)) {
     throw new TypeError("upload-clip: Invalid layers");
   }
+  const effects = options.effects ?? [];
+  if (!areEffectsValid(effects)) {
+    throw new TypeError("upload-clip: Invalid effects");
+  }
   const sounds = options.sounds ?? [];
   if (!areSoundsValid(sounds)) {
     throw new TypeError("upload-clip: Invalid sounds");
@@ -291,6 +300,7 @@ export async function uploadClip(app, options, onProgress = () => {}, signal = n
       mix: options.mix,
       vertical: options.vertical === true,
       layers,
+      effects,
       sounds,
       signal,
       onProgress: (percent) => {

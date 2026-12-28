@@ -156,6 +156,12 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, tex
 
   const getTime = useCallback(() => playerRef.current?.currentTime ?? null, [playerRef]);
 
+  function getPicture() {
+    const { position, gap } = locateTime(playerSections, getTime() ?? currentTime);
+    const { element = null, paused = true } = playerRef.current ?? {};
+    return { element, crop: playerSections[position].crop, vertical, gap, paused };
+  }
+
   function getRate({ screen }) {
     return frameRatesRef.current[screen?.path ?? clip.path] ?? DEFAULT_FRAME_RATE;
   }
@@ -209,6 +215,7 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, tex
     videoRatio: frame.width / frame.height,
     currentTime,
     getTime,
+    getPicture,
     getFrameTime: (time = getTime()) => (time === null ? null : getFrameTime(frameParts, time, getRate, getSavedRate())),
     getFrameLength: (time) => getFrameLength(frameParts, time, getRate, getSavedRate()),
     duration,

@@ -137,6 +137,11 @@
   background: rgba(64, 184, 131, 0.36);
 }
 
+.timeline-text--effect {
+  --handle-color: #ff9d7a;
+  background: rgba(240, 106, 64, 0.36);
+}
+
 .timeline-text--sound {
   --handle-color: #74bfff;
   background: rgba(56, 145, 230, 0.36);
