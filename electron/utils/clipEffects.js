@@ -50,6 +50,10 @@ export function getBlurRadius({ strength }, { width, height }) {
   return Math.max(1, (strength / 100) * MAX_BLUR * Math.min(width, height));
 }
 
+export function getBlockSize(item, frame) {
+  return Math.max(2, Math.round(getBlurRadius(item, frame)) * 2);
+}
+
 function getZoomProgress({ move, length }, time) {
   if (move === "instant") {
     return 1;
@@ -104,7 +108,7 @@ function buildBlur(item, frame, enable) {
   const area = getPixelArea(getEffectBox(item), frame);
   const radius = getBlurRadius(item, frame);
   if (item.look === "pixels") {
-    const block = Math.max(2, Math.round(radius) * 2);
+    const block = getBlockSize(item, frame);
     return { area, chain: `crop=${area.width}:${area.height}:${area.left}:${area.top},pixelize=w=${block}:h=${block}:${enable}` };
   }
 
@@ -141,13 +145,14 @@ export function buildEffectFilters(effects, { frame, frameTimes, frameRate, exac
   return shown.flatMap(({ item, first, count }, index) => {
     const enable = `enable='between(n,${first},${first + count - 1})'`;
     const [from, to] = [getLabel(index), getLabel(index + 1)];
+    const passed = frameTimes[first] - item.at;
     if (item.effect === "gray") {
       return [`${from}hue=s=0:${enable}${to}`];
     }
     if (item.effect === "flash") {
-      const length = count / frameRate;
+      const start = (first - 0.25) / frameRate;
       return [
-        `color=white:size=${frame.width}x${frame.height}:rate=${exactRate}:duration=${length.toFixed(6)},format=yuva420p,fade=t=out:st=0:d=${length.toFixed(6)}:alpha=1,settb=AVTB,setpts=PTS+${((first - 0.25) / frameRate).toFixed(6)}/TB[flash${index}]`,
+        `color=white:size=${frame.width}x${frame.height}:rate=${exactRate}:duration=${((count + 1) / frameRate).toFixed(6)},format=yuva420p,settb=AVTB,setpts=PTS+${passed.toFixed(6)}/TB,fade=t=out:st=0:d=${item.length.toFixed(6)}:alpha=1,setpts=PTS+${(start - passed).toFixed(6)}/TB[flash${index}]`,
         `${from}[flash${index}]overlay=eof_action=pass${to}`,
       ];
     }
@@ -159,7 +164,7 @@ export function buildEffectFilters(effects, { frame, frameTimes, frameRate, exac
         `[whole${index}][blurred${index}]overlay=${area.left}:${area.top}:${enable}${to}`,
       ];
     }
-    const time = `((in-${first + 1})/${frameRate}+${(frameTimes[first] - item.at).toFixed(6)})`;
+    const time = `((in-${first + 1})/${frameRate}+${passed.toFixed(6)})`;
     return [`${from}${buildViewFilter(item, time)}:${enable}${to}`];
   });
 }

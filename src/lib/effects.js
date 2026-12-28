@@ -1,4 +1,4 @@
-import { getBlurRadius, getEffectBox, getView, isView, sortEffects } from "../../electron/utils/clipEffects.js";
+import { getBlockSize, getBlurRadius, getEffectBox, getPixelArea, getView, isView, sortEffects } from "../../electron/utils/clipEffects.js";
 import { isInClip } from "./sections.js";
 
 export const ZOOM_SIZES = [0.2, 0.9];
@@ -10,7 +10,7 @@ export const NEW_EFFECTS = {
   gray: { name: "Black and white", seconds: 3 },
 };
 
-let small = null;
+const spares = {};
 
 export function getSavedEffects(texts, sections) {
   return texts.filter((item) => item.kind === "effect" && isInClip(item, sections)).map(({ kind: _kind, name: _name, ...effect }) => effect);
@@ -23,30 +23,29 @@ export function placePicture({ videoWidth, videoHeight }, frame, crop, vertical)
   return { left: (1 - width) * crop, top: (1 - height) / 2, width, height };
 }
 
-function drawBlur(context, item, drawPicture, zoom) {
-  const { width, height } = context.canvas;
-  const box = getEffectBox(item);
-  const radius = getBlurRadius(item, { width, height });
-  const [blockWidth, blockHeight] = [(2 * radius) / width, (2 * radius) / height];
-  small ??= document.createElement("canvas");
-  small.width = Math.max(1, Math.ceil(box.width / blockWidth));
-  small.height = Math.max(1, Math.ceil(box.height / blockHeight));
-  const smallContext = small.getContext("2d");
-  smallContext.imageSmoothingQuality = "high";
-  smallContext.setTransform(1 / blockWidth, 0, 0, 1 / blockHeight, -box.left / blockWidth, -box.top / blockHeight);
-  drawPicture(smallContext);
+function useSpare(name, width, height) {
+  const canvas = (spares[name] ??= document.createElement("canvas"));
+  Object.assign(canvas, { width, height });
+  return canvas.getContext("2d");
+}
 
-  context.save();
-  context.beginPath();
-  context.rect(box.left, box.top, box.width, box.height);
-  context.clip();
-  context.imageSmoothingEnabled = item.look !== "pixels";
-  context.drawImage(small, box.left, box.top, small.width * blockWidth, small.height * blockHeight);
+function drawBlur(picture, item) {
+  const { canvas } = picture;
+  const { left, top, width, height } = getPixelArea(getEffectBox(item), canvas);
+  const block = getBlockSize(item, canvas);
+  const small = useSpare("small", Math.ceil(width / block), Math.ceil(height / block));
+  small.imageSmoothingQuality = "high";
+  small.drawImage(canvas, left, top, width, height, 0, 0, small.canvas.width, small.canvas.height);
+  small.drawImage(canvas, left, top, width, height, 0, 0, width / block, height / block);
+
+  const box = useSpare("box", width, height);
+  box.imageSmoothingEnabled = item.look !== "pixels";
+  box.drawImage(small.canvas, 0, 0, small.canvas.width * block, small.canvas.height * block);
   if (item.look !== "pixels") {
-    context.filter = `blur(${radius * zoom}px)`;
-    drawPicture(context);
+    box.filter = `blur(${getBlurRadius(item, canvas)}px)`;
+    box.drawImage(canvas, -left, -top);
   }
-  context.restore();
+  picture.drawImage(box.canvas, left, top);
 }
 
 export function drawEffects(canvas, effects, { element, crop, vertical, gap }, frame, time) {
@@ -69,10 +68,17 @@ export function drawEffects(canvas, effects, { element, crop, vertical, gap }, f
 
   if (!gap) {
     const place = placePicture(element, frame, crop, vertical);
-    const drawPicture = (target) => target.drawImage(element, place.left, place.top, place.width, place.height);
+    const blurs = sorted.filter(({ effect }) => effect === "blur");
     context.setTransform(width * zoom, 0, 0, height * zoom, -view.left * width * zoom, -view.top * height * zoom);
-    drawPicture(context);
-    sorted.filter(({ effect }) => effect === "blur").forEach((item) => drawBlur(context, item, drawPicture, zoom));
+    if (blurs.length) {
+      const picture = useSpare("picture", frame.width, frame.height);
+      picture.fillRect(0, 0, frame.width, frame.height);
+      picture.drawImage(element, place.left * frame.width, place.top * frame.height, place.width * frame.width, place.height * frame.height);
+      blurs.forEach((item) => drawBlur(picture, item));
+      context.drawImage(picture.canvas, 0, 0, 1, 1);
+    } else {
+      context.drawImage(element, place.left, place.top, place.width, place.height);
+    }
     context.setTransform(1, 0, 0, 1, 0, 0);
   }
   for (const { at, length } of sorted.filter(({ effect }) => effect === "flash")) {

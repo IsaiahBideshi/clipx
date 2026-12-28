@@ -124,6 +124,14 @@ test("a flash fades from white and black and white takes the color out, only whi
   assert.ok(blues[30] > 230 && blues[44] < 50);
   assert.ok(blues.slice(30, 44).every((blue, index) => blue > blues[31 + index]));
 
+  const trimmed = await render("red", [{ effect: "flash", at: 0.75, length: 0.5 }, { effect: "flash", at: 1.75, length: 0.5 }], { sections: [{ start: 1, end: 2, at: 1 }] });
+  const kept = (await readFrames(trimmed, 320, 180, 2, 2, "rgb24")).map(([, , blue]) => blue);
+  assert.equal(kept.length, 30);
+  [0, 7, 23, 29].forEach((frame) => {
+    const white = 255 * (1 - (((frame + 0.5) / RATE + 0.25) % 1) / 0.5);
+    assert.ok(Math.abs(kept[frame] - white) < 8, `trimmed flash, frame ${frame}: ${kept[frame]} instead of ${white}`);
+  });
+
   const gray = await render("red", [{ effect: "gray", at: 1, length: 0.5 }]);
   const spreads = (await readFrames(gray, 320, 180, 2, 2, "rgb24")).map(([red, green]) => red - green);
   assert.ok(spreads.every((value, index) => (index >= 30 && index < 45 ? Math.abs(value) < 6 : value > 200)));
