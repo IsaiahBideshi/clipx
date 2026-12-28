@@ -15,11 +15,13 @@ export function isInClip({ at, length }, sections) {
 
 export function resolveSections(sections, duration) {
   return sections
-    .map(({ start, end, screen = null, moved = 0, speed = 1, muted = false, crop = CENTER_CROP }, index) => ({
+    .map(({ start, end, clip = null, clipDuration = duration, screen = null, moved = 0, speed = 1, muted = false, crop = CENTER_CROP }, index) => ({
       index,
       start,
-      end: Math.min(end ?? duration, duration),
+      end: Math.min(end ?? clipDuration, clipDuration),
       at: sections.length > 1 ? start + moved : start / speed,
+      clip,
+      duration: clipDuration,
       screen,
       speed,
       muted,
@@ -66,7 +68,7 @@ function getJoinedAfter(parts, position) {
   return parts.slice(position + 1, last + 1);
 }
 
-export function getTrimRange(parts, position, edge, duration, minLength = MIN_SECTION_LENGTH) {
+export function getTrimRange(parts, position, edge, minLength = MIN_SECTION_LENGTH) {
   const part = parts[position];
   const { speed = 1 } = part;
   if (edge === "start") {
@@ -77,7 +79,8 @@ export function getTrimRange(parts, position, edge, duration, minLength = MIN_SE
   const joined = getJoinedAfter(parts, position);
   const lastJoined = joined.at(-1) ?? part;
   const room = (parts[position + joined.length + 1]?.at ?? Infinity) - getSectionEnd(lastJoined);
-  const sourceEnd = joined.length && joined[0].start >= part.end - TOUCHING_SECONDS ? joined[0].start : duration;
+  const [next] = joined;
+  const sourceEnd = next?.clip === part.clip && next.start >= part.end - TOUCHING_SECONDS ? next.start : part.duration;
   const max = Math.min(getSectionEnd(part) + room, part.at + (sourceEnd - part.start) / speed);
   return [Math.min(max, part.at + minLength), max];
 }
@@ -117,7 +120,7 @@ export function trimSection(sections, index, edge, time, duration) {
   const joined = getJoinedAfter(parts, position).map((next) => next.index);
   return sections.map((section, i) => {
     if (i === index) {
-      return { ...section, end: source >= duration - TOUCHING_SECONDS ? null : source };
+      return { ...section, end: source >= part.duration - TOUCHING_SECONDS ? null : source };
     }
     return joined.includes(i) ? { ...section, moved: (section.moved ?? 0) + time - getSectionEnd(part) } : section;
   });
@@ -125,6 +128,20 @@ export function trimSection(sections, index, edge, time, duration) {
 
 export function moveSection(sections, index, at) {
   return changeSection(sections, index, { moved: at - sections[index].start });
+}
+
+export function addClips(sections, clips, duration, at = Infinity) {
+  const parts = resolveSections(sections, duration);
+  const placed = sections.map((section, index) => ({ ...section, moved: parts.find((part) => part.index === index).at - section.start }));
+  let time = at;
+  const added = clips.map((clip) => {
+    const moved = placeSection(parts, clip.duration, Math.min(time, getSectionEnd(parts[parts.length - 1])));
+    time = moved + clip.duration;
+    parts.push({ at: moved, start: 0, end: clip.duration, speed: 1 });
+    parts.sort((a, b) => a.at - b.at);
+    return { start: 0, end: null, screen: clip.screen ?? null, moved, clip: clip.path, clipDuration: clip.duration };
+  });
+  return [...placed, ...added];
 }
 
 export function splitSection(sections, time, duration) {

@@ -24,6 +24,7 @@ If something goes wrong, click **Export logs** in Settings and attach the zip it
 **Edit**
 - Trim clips and save them to your PC.
 - Open the editor to cut parts out of the middle of a clip and move the rest around.
+- Add other clips, or drop in video files, to merge several into one video.
 - Slow down, speed up or mute any part.
 - Make a vertical 9:16 version and pick what stays in the picture.
 - Put text and subtitles on the video, with your choice of font, size, color and place.

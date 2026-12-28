@@ -292,6 +292,47 @@ async function getPointColors(filePath, x, y) {
   }).join("");
 }
 
+test("clips with their own size, frame rate and tracks are merged into one", async () => {
+  const [addedPath, silentPath, outputPath, copiedPath] = ["added", "added-silent", "merged", "added-only"].map((name) => path.join(dir, `${name}.mp4`));
+  const tone = (frequency, volume) => ["-f", "lavfi", "-i", `sine=frequency=${frequency}:duration=2:sample_rate=44100,volume=${volume}`];
+  await Promise.all([
+    run(ffmpegPath, ["-f", "lavfi", "-i", "color=blue:duration=2:size=640x360:rate=60", ...tone(500, 1), ...tone(1500, 1), ...tone(3000, 1), "-map", "0", "-map", "1", "-map", "2", "-map", "3", "-c:v", "mpeg4", "-g", "15", "-c:a", "aac", "-ac", "1", addedPath]),
+    run(ffmpegPath, ["-f", "lavfi", "-i", "color=red:duration=1:size=640x360:rate=60", "-vf", "setsar=0", "-c:v", "mpeg4", silentPath]),
+  ]);
+  const infos = {
+    [clipPath]: { frameRate: 30, bitrate: 2_000_000, hasAudio: true, width: 320, height: 240 },
+    [addedPath]: { frameRate: 60, bitrate: 2_000_000, hasAudio: true, width: 640, height: 360 },
+    [silentPath]: { frameRate: 60, bitrate: 2_000_000, hasAudio: false, width: 640, height: 360 },
+  };
+  const getSourceInfo = async (filePath) => infos[filePath];
+  const clip = { path: addedPath, mix: [{ index: 2, volume: 0 }, { index: 3, volume: 1 }] };
+  await renderClip(clipPath, [
+    { start: 1, end: 2, at: 0 },
+    { start: 0, end: 1, at: 1, clip },
+    { start: 0, end: 1, at: 2, clip: { path: silentPath, mix: null } },
+    { start: 1, end: 2, at: 3, clip },
+  ], outputPath, { getInfo: getSourceInfo });
+
+  const { stderr } = await run(ffmpegPath, ["-hide_banner", "-i", outputPath, "-map", "0:v", "-f", "null", "-"]);
+  assert.match(stderr, /640x360/);
+  assert.equal(Number([...stderr.matchAll(/frame=\s*(\d+)/g)].pop()[1]), 240);
+  assert.ok(Math.abs((await getDuration(outputPath, "a")) - 4) < 0.05);
+  const { stdout } = await run(ffmpegPath, ["-loglevel", "error", "-i", outputPath, "-vf", "crop=2:2:320:180", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { encoding: "buffer" });
+  const isColor = (frame, channel) => stdout[frame * 12 + channel] > 200 && stdout[frame * 12 + 2 - channel] < 60;
+  assert.ok(isColor(60, 2) && isColor(119, 2) && isColor(120, 0) && isColor(179, 0) && isColor(180, 2) && isColor(239, 2) && !isColor(59, 2));
+  const getLoudness = async (start, frequency) => {
+    const { stderr: log } = await run(ffmpegPath, ["-hide_banner", "-i", outputPath, "-af", `atrim=start=${start}:duration=0.6,bandpass=f=${frequency}:w=60,volumedetect`, "-f", "null", "-"]);
+    return Number(/mean_volume: ([-\d.]+) dB/.exec(log)[1]);
+  };
+  const [first, added, unmixed, muted, silent] = await Promise.all([getLoudness(0.2, 440), getLoudness(1.2, 3000), getLoudness(1.2, 500), getLoudness(1.2, 1500), getLoudness(2.2, 440)]);
+  assert.ok(first > -30 && added > -30 && unmixed < -45 && muted < -45 && silent < -60, JSON.stringify([first, added, unmixed, muted, silent]));
+
+  await renderClip(clipPath, [{ start: 0, end: 1.5, at: 0, clip: { path: addedPath, mix: null } }], copiedPath, { getInfo: getSourceInfo });
+  assert.deepEqual(await getStreams(copiedPath), ["Video mpeg4", "Audio aac"]);
+  const copied = await run(ffmpegPath, ["-hide_banner", "-i", copiedPath, "-f", "null", "-"]);
+  assert.match(copied.stderr, /640x360/);
+});
+
 test("images play over the video at their own place, with later ones in front", async () => {
   const videoPath = path.join(dir, "black.mp4");
   await run(ffmpegPath, ["-f", "lavfi", "-i", "color=black:size=640x360:rate=30:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", videoPath]);

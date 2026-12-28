@@ -64,9 +64,13 @@ function getScreenSource(clipPath, screen) {
   return { videoPath: file.path, audioPath: clipPath, shift: Number.isFinite(shift) ? shift : 0 };
 }
 
-function resolveScreens(clipPath, sections) {
+function resolveSources(clipPath, sections) {
   return sections.map((section) => {
-    const source = getScreenSource(clipPath, section.screen);
+    const sourcePath = section.clip?.path ?? clipPath;
+    if (section.clip && !fs.existsSync(sourcePath)) {
+      throw new ClipServiceError(`Can't find "${stripVideoExtension(path.basename(sourcePath))}". It was probably moved or deleted. Delete its part from the timeline and try again.`, 404);
+    }
+    const source = getScreenSource(sourcePath, section.screen);
     return { ...section, screen: source && { path: source.videoPath, shift: source.shift } };
   });
 }
@@ -201,7 +205,7 @@ export async function saveClip(options, onProgress = () => {}, signal = null) {
   }
   await checkClipSounds(sounds);
 
-  const sections = resolveScreens(videoPath, options.sections);
+  const sections = resolveSources(videoPath, options.sections);
   const sourceDir = path.dirname(videoPath);
   const outputDir = path.join(sourceDir, "ClipX Videos");
   await fs.promises.mkdir(outputDir, { recursive: true });
@@ -238,8 +242,9 @@ export async function saveClip(options, onProgress = () => {}, signal = null) {
   await saveClipData(outputDir, {
     path: outputPath,
     name: path.basename(outputPath),
-    sourcePath: sections[0].screen?.path || videoPath,
+    sourcePath: sections[0].screen?.path || sections[0].clip?.path || videoPath,
     originalPath: videoPath,
+    merged: sections.some((section) => section.clip),
     size: stat.size,
     modifiedAt: stat.mtimeMs,
     startTime: Math.min(...sections.map((section) => section.start)),
@@ -293,7 +298,7 @@ export async function uploadClip(app, options, onProgress = () => {}, signal = n
   const renders = [];
   try {
     const startedAt = Date.now();
-    const sections = resolveScreens(videoPath, options.sections);
+    const sections = resolveSources(videoPath, options.sections);
     let encoded = false;
     const duration = await renderClip(videoPath, sections, tempPath, {
       getInfo: getMediaInfo,

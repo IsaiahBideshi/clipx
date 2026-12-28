@@ -23,6 +23,10 @@ export default function AudioMixer({ tracks, levels, game, onChange, alwaysOpen 
     onChange((current) => ({ ...current, [index]: { ...DEFAULT_LEVEL, ...current[index], ...patch } }));
   }
 
+  function reset() {
+    onChange((current) => Object.fromEntries(Object.entries(current).filter(([index]) => !tracks.some((track) => String(track.index) === index))));
+  }
+
   return (
     <div className="audio-mixer" data-disable-global-hotkeys>
       <div className="audio-mixer-header">
@@ -35,7 +39,7 @@ export default function AudioMixer({ tracks, levels, game, onChange, alwaysOpen 
           </button>
         )}
         {changed && (
-          <button type="button" className="audio-mixer-reset" onClick={() => onChange({})}>
+          <button type="button" className="audio-mixer-reset" onClick={reset}>
             Reset
           </button>
         )}

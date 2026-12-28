@@ -152,10 +152,14 @@ async function writeLayer(dir, { left, top, pngs, spans }, name) {
 }
 
 async function renderSections(clipPath, sections, outputPath, { getInfo, mix, vertical, layers: drawnLayers, layersDir, effects, sounds, signal, onProgress }) {
-  const videoPaths = [...new Set(sections.map(({ screen }) => screen?.path ?? clipPath))];
-  const infos = new Map(await Promise.all([...new Set([clipPath, ...videoPaths])].map(async (filePath) => [filePath, await getInfo(filePath)])));
+  const getAudioPath = ({ clip }) => clip?.path ?? clipPath;
+  const getVideoPath = (section) => section.screen?.path ?? getAudioPath(section);
+  const getMix = ({ clip }) => (clip ? clip.mix : mix);
+  const videoPaths = [...new Set(sections.map(getVideoPath))];
+  const audioPaths = [...new Set(sections.map(getAudioPath))];
+  const infos = new Map(await Promise.all([...new Set([...audioPaths, ...videoPaths])].map(async (filePath) => [filePath, await getInfo(filePath)])));
   const videos = videoPaths.map((filePath) => infos.get(filePath));
-  const { hasAudio } = infos.get(clipPath);
+  const hasAudio = audioPaths.some((filePath) => infos.get(filePath).hasAudio);
   const hasSound = hasAudio || sounds.length > 0;
   const hasEffects = effects.length > 0;
   const knownRate = videos.every((info) => info.frameRate) ? Math.max(...videos.map((info) => info.frameRate)) : null;
@@ -168,13 +172,13 @@ async function renderSections(clipPath, sections, outputPath, { getInfo, mix, ve
   }
 
   const parts = sections.map((section) => {
-    const info = infos.get(section.screen?.path ?? clipPath);
+    const info = infos.get(getVideoPath(section));
     return { ...section, info, ...alignToFrames(section, frameRate && info.frameRate, frameRate) };
   });
   const duration = parts.reduce((total, { length, gap }) => total + length + gap, 0);
   const layerRate = frameRate ?? DEFAULT_FRAME_RATE;
   const frameTimes = drawnLayers.length || hasEffects
-    ? getFrameTimes(sections, ({ screen }) => infos.get(screen?.path ?? clipPath).frameRate ?? layerRate, layerRate)
+    ? getFrameTimes(sections, (section) => infos.get(getVideoPath(section)).frameRate ?? layerRate, layerRate)
     : [];
   const layers = await Promise.all(drawnLayers.map((layer, index) => (
     writeLayer(layersDir, { ...layer, spans: placeSpans(layer.spans, frameTimes, sections[0].at, layerRate) }, index)
@@ -187,23 +191,25 @@ async function renderSections(clipPath, sections, outputPath, { getInfo, mix, ve
     const { from, to, length, gap, speed, muted, screen, info } = part;
     const read = [`-t ${(to - from).toFixed(6)}`, `-threads ${DECODER_THREADS}`];
     const videoInput = inputs++;
-    command.input(screen?.path ?? clipPath).inputOptions([`-ss ${from.toFixed(6)}`, ...read]);
+    command.input(getVideoPath(part)).inputOptions([`-ss ${from.toFixed(6)}`, ...read]);
 
     const video = [
       speed === 1 ? "setpts=PTS-STARTPTS" : `setpts=(PTS-STARTPTS)/${speed}`,
-      ...(frame && (vertical || info.width !== frame.width || info.height !== frame.height) ? buildFrameFilters(frame, part, vertical) : []),
+      ...(frame && (vertical || info.width !== frame.width || info.height !== frame.height) ? buildFrameFilters(frame, part, vertical) : videoPaths.length > 1 ? ["setsar=1"] : []),
       ...(changesRate ? [`fps=${getExactRate(frameRate)}`, "tpad=stop=2:stop_mode=clone", `trim=end_frame=${Math.round(length * frameRate)}`] : []),
       ...(gap ? [`tpad=stop_duration=${gap.toFixed(6)}:color=black`] : []),
     ];
     filters.push(`[${videoInput}:v:0]${video.join(",")}[v${index}]`);
 
-    if (hasAudio) {
+    if (hasAudio && !infos.get(getAudioPath(part)).hasAudio) {
+      filters.push(`${buildSilence(length + gap)}[a${index}]`);
+    } else if (hasAudio) {
       const audioInput = screen ? inputs++ : videoInput;
       if (screen) {
-        command.input(clipPath).inputOptions([`-ss ${Math.max(0, from + screen.shift).toFixed(6)}`, ...read, "-vn"]);
+        command.input(getAudioPath(part)).inputOptions([`-ss ${Math.max(0, from + screen.shift).toFixed(6)}`, ...read, "-vn"]);
       }
       const chain = [
-        buildAudioFilter(mix, audioInput, `s${index}t`),
+        buildAudioFilter(getMix(part), audioInput, `s${index}t`),
         "aresample=async=1:first_pts=0",
         ...buildTempoFilters(speed),
         muted && "volume=0",
@@ -234,7 +240,7 @@ async function renderSections(clipPath, sections, outputPath, { getInfo, mix, ve
     sounds.forEach((sound) => command.input(sound.path));
   }
   if (hasSound) {
-    filters.push(`${sounds.length ? "[sounds]" : "[joined]"}${mix || sounds.length ? MIX_LIMITER : "anull"}[audio]`);
+    filters.push(`${sounds.length ? "[sounds]" : "[joined]"}${sounds.length || sections.some(getMix) ? MIX_LIMITER : "anull"}[audio]`);
   }
 
   await new Promise((resolve, reject) => {
@@ -282,15 +288,16 @@ export async function renderClip(clipPath, sections, outputPath, { getInfo, mix 
     }
   }
 
-  const [{ start, end, at, screen, muted }] = joined;
-  const silent = muted || (sounds.length > 0 && !(await getInfo(clipPath)).hasAudio);
+  const [{ start, end, at, clip, screen, muted }] = joined;
+  const audioPath = clip?.path ?? clipPath;
+  const silent = muted || (sounds.length > 0 && !(await getInfo(audioPath)).hasAudio);
   await renderClipSegment(
-    screen?.path ?? clipPath,
+    screen?.path ?? audioPath,
     start,
     end,
     outputPath,
-    mix,
-    screen && { audioPath: clipPath, shift: screen.shift },
+    clip ? clip.mix : mix,
+    screen && { audioPath, shift: screen.shift },
     signal,
     silent,
     sounds.length ? { list: sounds, start: at } : null

@@ -99,7 +99,10 @@ export default function ClipEditor({
 
   const { draft, updateDraft, updateDetails } = useClipDraft(isSavedClip ? null : clip.path, clip.renamedFrom);
   const playback = useClipPlayback(playerRef, clip, { sections: draft.sections, texts: draft.texts, levels: draft.levels, vertical: draft.vertical, volume, muted: isMuted });
-  const { group, mix, levelTracks, views, multiScreen, playheadPart, frontView, screen, currentTime, duration, timelineLoaded, seek } = playback;
+  const { main, playheadPart, targetView, screen, currentTime, duration, timelineLoaded, seek } = playback;
+  const { group, mix, multiScreen } = main;
+  const levelTracks = [...main.levelTracks, ...playback.soundTracks];
+  const shownSource = playback.getSource(playheadPart);
 
   const isTrimmed = draft.sections.length > 1 || draft.sections[0].start > 0 || draft.sections[0].end !== null;
 
@@ -108,7 +111,7 @@ export default function ClipEditor({
   }
 
   function selectView(nextPath) {
-    const nextScreen = nextPath === playback.homePath ? null : nextPath;
+    const nextScreen = nextPath === shownSource.homePath ? null : nextPath;
     updateDraft(({ sections }) => ({ sections: changeSection(sections, playheadPart.index, { screen: nextScreen }) }));
   }
 
@@ -204,7 +207,8 @@ export default function ClipEditor({
           <CloseIcon fontSize={"large"} />
         </button>
         <ScreenStage
-          views={views}
+          views={shownSource.views}
+          multi={playback.hasScreens}
           frontPath={playheadPart.path}
           playerRef={playerRef}
           ratio={playback.videoRatio}
@@ -348,7 +352,7 @@ export default function ClipEditor({
             group={group}
             mix={mix}
             screen={screen}
-            target={multiScreen ? frontView : null}
+            target={multiScreen ? targetView : null}
             mixedScreens={playback.mixedScreens}
             vertical={draft.vertical}
             texts={draft.texts}
@@ -361,7 +365,7 @@ export default function ClipEditor({
             session={authSession}
             onSaveQueueEvent={onSaveQueueEvent}
             onUploadQueueEvent={onUploadQueueEvent}
-            screens={multiScreen ? views : null}
+            screens={multiScreen ? main.views : null}
             onDelete={(view, keep) => onDelete(clip, view, keep)}
             onRefreshIndex={triggerClipIndexRefresh}
             uploading={uploading}

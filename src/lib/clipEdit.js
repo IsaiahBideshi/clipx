@@ -9,7 +9,7 @@ export function createEdit({ start = 0, end = null, screen = null, levels = {} }
 export function hasEdits(edit) {
   return (
     edit.sections.length > 1 ||
-    edit.sections.some(({ start, end, screen, speed = 1, muted = false }) => start > 0 || end !== null || screen !== null || speed !== 1 || muted) ||
+    edit.sections.some(({ start, end, clip, screen, speed = 1, muted = false }) => start > 0 || end !== null || Boolean(clip) || screen !== null || speed !== 1 || muted) ||
     Boolean(edit.vertical) ||
     edit.texts.length > 0 ||
     Object.values(edit.levels).some((level) => level.muted || (level.volume ?? 100) !== 100)

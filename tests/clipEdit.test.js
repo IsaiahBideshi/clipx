@@ -16,6 +16,7 @@ test("hasEdits ignores an untouched clip and volumes put back to 100%", () => {
   assert.equal(hasEdits({ ...createEdit(), texts: [{ kind: "text", text: "Hi", at: 0, length: 3 }] }), true);
   assert.equal(hasEdits({ ...createEdit(), sections: [{ start: 0, end: null, screen: null, speed: 2 }] }), true);
   assert.equal(hasEdits({ ...createEdit(), sections: [{ start: 0, end: null, screen: null, muted: true }] }), true);
+  assert.equal(hasEdits({ ...createEdit(), sections: [{ start: 0, end: null, screen: null, clip: "C:\\Other.mp4", clipDuration: 9 }] }), true);
   assert.equal(hasEdits({ ...createEdit(), sections: [{ start: 0, end: 5, screen: null }, { start: 5, end: null, screen: null }] }), true);
 });
 

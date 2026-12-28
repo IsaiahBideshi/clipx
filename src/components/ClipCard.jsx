@@ -4,13 +4,14 @@ import { useState, useEffect } from "react";
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import CircularProgress from "@mui/material/CircularProgress";
 import DesktopWindowsIcon from "@mui/icons-material/DesktopWindows";
+import CheckIcon from "@mui/icons-material/Check";
 import BookmarkIcon from "@mui/icons-material/Bookmark";
 import CloudUploadIcon from "@mui/icons-material/CloudUpload";
 import { getScreenCount } from "../../electron/utils/clipManifest.js";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-function ClipCard({ clip, baseFolder, onClick, onContextMenuAction }) {
+function ClipCard({ clip, baseFolder, added = false, onClick, onContextMenuAction }) {
   const [thumbSrc, setThumbSrc] = useState(() => getThumbUrl(clip.thumbnailPath) || fallBackThumb);
   const [hasThumb, setHasThumb] = useState(Boolean(clip.thumbnailPath));
   const [screenCount, setScreenCount] = useState(1);
@@ -94,16 +95,22 @@ function ClipCard({ clip, baseFolder, onClick, onContextMenuAction }) {
   const isRecent = Date.now() - new Date(clip.createdAt) < WEEK_MS;
 
   return (
-    <div className={`clip-card ${hasThumb ? "" : "no-thumb"} ${screenCount > 1 ? "clip-card--stacked" : ""}`} onClick={onClick} onContextMenu={(e) => {
+    <div className={`clip-card ${hasThumb ? "" : "no-thumb"} ${screenCount > 1 ? "clip-card--stacked" : ""}`} onClick={onClick} onContextMenu={onContextMenuAction && ((e) => {
       e.preventDefault();
       onContextMenuAction(clip, { x: e.clientX, y: e.clientY });
-    }}>
+    })}>
         {hasThumb ? (
           <img src={thumbSrc} className="clip-thumb" />
         ) : (
           <div className="thumb-placeholder" />
         )}
         <div className="clip-badges">
+          {added && (
+            <span className="clip-added-badge">
+              <CheckIcon sx={{ fontSize: 14 }} />
+              Added
+            </span>
+          )}
           {clip.isNew && <span className="clip-new-badge">New</span>}
           {clip.collection === "saved" && (
             <span className="clip-icon-badge" title="Saved clip">
@@ -137,19 +144,21 @@ function ClipCard({ clip, baseFolder, onClick, onContextMenuAction }) {
             <span title={fullDate}>{isRecent ? formatDate(clip.createdAt) : fullDate}</span>
           </div>
         </div>
-        <button
-          type="button"
-          className="clip-options-icon"
-          aria-label="Clip options"
-          aria-haspopup="menu"
-          onClick={(e) => {
-            e.stopPropagation();
-            const rect = e.currentTarget.getBoundingClientRect();
-            onContextMenuAction(clip, { x: rect.left, y: rect.bottom });
-          }}
-        >
-          <MoreVertIcon />
-        </button>
+        {onContextMenuAction && (
+          <button
+            type="button"
+            className="clip-options-icon"
+            aria-label="Clip options"
+            aria-haspopup="menu"
+            onClick={(e) => {
+              e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              onContextMenuAction(clip, { x: rect.left, y: rect.bottom });
+            }}
+          >
+            <MoreVertIcon />
+          </button>
+        )}
       </div>
     </div>
   );

@@ -15,6 +15,7 @@ const SNAP_PIXELS = 8;
 const DRAG_START_PIXELS = 4;
 const LABEL_WIDTH = 64;
 const SCRUB_END_GAP = 0.01;
+const TRIM_ROOM = 0.1;
 
 function Playhead({ currentTime, getTime, scale, width, scrollRef, dragRef }) {
   const [time, setTime] = useState(currentTime);
@@ -70,7 +71,11 @@ export default function EditorTimeline({ duration, currentTime, sections, edit, 
 
   const start = sections[0].at;
   const end = getSectionEnd(sections[sections.length - 1]);
-  const total = sections.length > 1 ? Math.max(duration, end) : duration / (sections[0].speed ?? 1);
+  const last = sections[sections.length - 1];
+  const trimmed = (last.duration - last.end) / (last.speed ?? 1);
+  const total = sections.length > 1
+    ? Math.max(sections.some((section) => section.clip) ? 0 : duration, end + Math.min(trimmed, end * TRIM_ROOM))
+    : end + trimmed;
   const movable = Boolean(onMove) && sections.length > 1;
   const playheadPlace = locateTime(sections, currentTime);
   const highlighted = selected ?? (playheadPlace.gap ? null : sections[playheadPlace.position].index);
@@ -172,7 +177,7 @@ export default function EditorTimeline({ duration, currentTime, sections, edit, 
       time,
       point,
       edit,
-      range: getTrimRange(sections, position, type, duration, sections.length > 1 ? undefined : MINIMUM_CLIP_LENGTH),
+      range: getTrimRange(sections, position, type, sections.length > 1 ? undefined : MINIMUM_CLIP_LENGTH),
       snapTargets: Math.abs(playhead - point) * scale > SNAP_PIXELS ? [playhead] : [],
     };
     setDrag({ type, index, scale });

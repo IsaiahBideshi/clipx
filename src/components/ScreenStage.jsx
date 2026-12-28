@@ -14,8 +14,7 @@ export function ScreenIcon({ view }) {
   return view.windowsPrimary ? <DesktopWindowsIcon fontSize="small" /> : <DesktopWindowsOutlinedIcon fontSize="small" />;
 }
 
-export default function ScreenStage({ views, frontPath, playerRef, ratio, vertical = false, disabled = false, onSelect, children }) {
-  const multi = views.length > 1;
+export default function ScreenStage({ views, frontPath, playerRef, ratio, vertical = false, disabled = false, multi = views.length > 1, onSelect, children }) {
   const snapshotRef = useRef(null);
   const cancelSwipeRef = useRef(null);
 

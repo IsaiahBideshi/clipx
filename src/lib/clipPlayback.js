@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { toClipxUrl, useTrackMix } from "./trackMix.js";
 import { getHomeView, getScreenViews } from "./screenLayout.js";
-import { buildMix, getMixTracks } from "../../electron/utils/audioMix.js";
+import { buildMix, getLevelKey, getMixTracks } from "../../electron/utils/audioMix.js";
 import { getManifestFile } from "../../electron/utils/clipManifest.js";
 import { getFrameSize, joinSections } from "../../electron/utils/clipSections.js";
 import { CENTER_CROP, getFrameLength, getFrameTime, getSectionEnd, getTrimRange, locateTime, resolveSections, toFileSections } from "./sections.js";
@@ -12,50 +12,119 @@ import { clamp, getFrameStep } from "./timeline.js";
 const DEFAULT_FRAME_RATE = 60;
 const LAST_FRAME_GAP = 0.01;
 
+export function getFileTitle(filePath) {
+  return filePath.split(/[\\/]/).pop().replace(/\.[^.]+$/, "");
+}
+
+export function readMediaInfo(filePath, signal) {
+  return new Promise((resolve) => {
+    const probe = document.createElement("video");
+    const finish = (info) => {
+      probe.onerror = null;
+      probe.removeAttribute("src");
+      resolve(info);
+    };
+    probe.preload = "metadata";
+    probe.onloadedmetadata = () => finish({ duration: probe.duration, width: probe.videoWidth, height: probe.videoHeight });
+    probe.onerror = () => finish({ failed: true });
+    probe.src = toClipxUrl(filePath);
+    signal?.addEventListener("abort", () => finish(null), { once: true });
+  });
+}
+
+export async function readClip(filePath) {
+  const group = await window.clipx.getClipGroup(filePath);
+  const primary = group?.files.find((file) => file.role === "primary");
+  const path = primary?.path ?? filePath;
+  const { duration, width } = await readMediaInfo(path);
+  if (!width || !Number.isFinite(duration)) {
+    throw new Error(`Couldn't open "${getFileTitle(path)}". It may be missing, or a kind of video ClipX can't play.`);
+  }
+  return { path, duration, screen: path === filePath ? null : filePath };
+}
+
 function useMediaInfo(paths) {
   const [files, setFiles] = useState({});
-  const key = paths.join("|");
 
   useEffect(() => {
-    let cancelled = false;
-    const probes = paths.map((filePath) => {
-      const probe = document.createElement("video");
-      probe.preload = "metadata";
-      probe.onloadedmetadata = () => {
-        if (!cancelled) {
-          setFiles((current) => ({ ...current, [filePath]: { duration: probe.duration, width: probe.videoWidth, height: probe.videoHeight } }));
+    const controller = new AbortController();
+    paths.forEach((filePath) => {
+      readMediaInfo(filePath, controller.signal).then((info) => {
+        if (!controller.signal.aborted) {
+          setFiles((current) => ({ ...current, [filePath]: info }));
         }
-      };
-      probe.src = toClipxUrl(filePath);
-      return probe;
+      });
     });
-
-    return () => {
-      cancelled = true;
-      probes.forEach((probe) => probe.removeAttribute("src"));
-    };
-  }, [key]);
+    return () => controller.abort();
+  }, [paths.join("|")]);
 
   return files;
 }
 
+function useClipGroups(clipPaths) {
+  const [groups, setGroups] = useState({});
+
+  useEffect(() => {
+    let cancelled = false;
+    function load(clipPath) {
+      window.clipx?.getClipGroup?.(clipPath)
+        .then((group) => {
+          if (!cancelled) {
+            setGroups((current) => ({ ...current, [clipPath]: group }));
+          }
+        })
+        .catch((error) => console.error("Failed to load the clip's group:", error));
+    }
+
+    clipPaths.forEach(load);
+    const stop = window.clipx?.onLocalClipIndexChanged?.((event) => {
+      const { path, groupPath } = event?.clip ?? {};
+      if (event?.type === "removed" && groupPath) {
+        clipPaths.filter((clipPath) => clipPath !== path && clipPath.startsWith(`${groupPath}\\`)).forEach(load);
+      }
+    });
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [clipPaths.join("|")]);
+
+  return groups;
+}
+
+function getSource(clipPath, group, levels, { saved = false, added = false } = {}) {
+  const addedPath = added ? clipPath : null;
+  const tracks = getMixTracks(getManifestFile(group?.manifest, clipPath.split(/[\\/]/).pop())?.audioTracks);
+  const views = group && !saved && group.files.some((file) => file.path === clipPath) ? getScreenViews(group.files) : [];
+  const multiScreen = views.length > 1;
+  return {
+    path: clipPath,
+    group,
+    views: multiScreen ? views : [],
+    multiScreen,
+    homePath: (multiScreen && getHomeView(views, clipPath)?.path) || clipPath,
+    files: multiScreen ? group.files.map((file) => file.path) : [clipPath],
+    mix: saved ? null : buildMix(tracks, levels, addedPath),
+    levelTracks: tracks.map((track) => ({ ...track, index: getLevelKey(track.index, addedPath) })),
+  };
+}
+
 export function useClipPlayback(playerRef, clip, { sections: editedSections, texts, levels, vertical = false, volume, muted }) {
   const isSavedClip = clip.collection === "saved";
-  const [group, setGroup] = useState(null);
   const [currentTime, setCurrentTime] = useState(0);
   const frameRatesRef = useRef({});
 
-  const mixTracks = useMemo(() => getMixTracks(getManifestFile(group?.manifest, clip.name)?.audioTracks), [group, clip.name]);
-  const mix = useMemo(() => buildMix(mixTracks, levels), [mixTracks, levels]);
-  const levelTracks = useMemo(() => [...mixTracks, ...getSoundTracks(texts)], [mixTracks, texts]);
-
-  const views = useMemo(
-    () => (group && !isSavedClip && group.files.some((file) => file.path === clip.path) ? getScreenViews(group.files) : []),
-    [group, isSavedClip, clip.path]
+  const clipPaths = [...new Set([clip.path, ...editedSections.map((section) => section.clip).filter(Boolean)])];
+  const groups = useClipGroups(clipPaths);
+  const sources = useMemo(
+    () => Object.fromEntries(clipPaths.map((clipPath) => (
+      [clipPath, getSource(clipPath, groups[clipPath] ?? null, levels, clipPath === clip.path ? { saved: isSavedClip } : { added: true })]
+    ))),
+    [clipPaths.join("|"), groups, levels, isSavedClip]
   );
-  const multiScreen = views.length > 1;
-  const homePath = useMemo(() => (multiScreen && getHomeView(views, clip.path)?.path) || clip.path, [multiScreen, views, clip.path]);
-  const files = useMediaInfo(multiScreen ? group.files.map((file) => file.path) : [clip.path]);
+  const main = sources[clip.path];
+  const soundTracks = useMemo(() => getSoundTracks(texts), [texts]);
+  const files = useMediaInfo(clipPaths.flatMap((clipPath) => sources[clipPath].files));
   const duration = files[clip.path]?.duration ?? 0;
 
   const sections = resolveSections(editedSections, duration).map(addFile);
@@ -66,21 +135,25 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, tex
   const frame = getFrameSize(usedFiles.length ? usedFiles : [{ width: 1920, height: 1080 }], vertical);
 
   const shownSections = toFileSections(resolveSections(editedSections, duration || Infinity).map(addFile));
-  const playerSections = (shownSections.length ? shownSections : [{ ...sections[0], start: 0, end: Infinity, at: sections[0].offset }])
-    .map(({ start, end, at, speed, muted: silent, crop, path, offset }) => (
-      { start, end, at, speed, muted: silent, crop: vertical ? crop : CENTER_CROP, offset, path, src: toClipxUrl(path) }
+  const playableSections = shownSections.filter((part) => !files[part.path]?.failed);
+  const playerSections = (playableSections.length ? playableSections : [{ ...sections[0], start: 0, end: Infinity, at: sections[0].offset }])
+    .map(({ start, end, at, speed, muted: silent, crop, path, sourcePath, offset }) => (
+      { start, end, at, speed, muted: silent, crop: vertical ? crop : CENTER_CROP, offset, path, sourcePath, src: toClipxUrl(path) }
     ));
   const fileSections = duration
-    ? shownSections.map(({ start, end, at, speed, muted: silent, crop, path, offset }) => (
-      { start, end, at, speed, muted: silent, crop: vertical ? crop : CENTER_CROP, screen: getScreen({ path, offset }) }
-    ))
+    ? shownSections.map((part) => {
+      const { start, end, at, speed, muted: silent, crop } = part;
+      const added = part.clip && { path: part.clip, mix: sources[part.clip].mix };
+      return { start, end, at, clip: added, speed, muted: silent, crop: vertical ? crop : CENTER_CROP, screen: getScreen(part) };
+    })
     : [];
 
   const frameParts = joinSections(fileSections);
 
   const follow = useTrackMix(
-    clip.path,
-    { mix: isSavedClip ? null : mix, external: usedPaths.some((filePath) => filePath !== clip.path) },
+    clipPaths.map((clipPath) => (
+      { path: clipPath, mix: sources[clipPath].mix, external: sections.some((part) => part.sourcePath === clipPath && part.path !== clipPath) }
+    )),
     volume,
     muted
   );
@@ -88,31 +161,24 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, tex
   const sounds = useSoundPlayer(playerRef, texts, { sections: playerSections, levels, volume, muted });
 
   function addFile(part) {
-    const path = resolvePath(part.screen);
-    const fileDuration = files[path]?.duration;
-    return { ...part, path, offset: duration && fileDuration ? duration - fileDuration : 0 };
+    const { path: sourcePath, views, homePath } = sources[part.clip ?? clip.path];
+    const path = views.some((view) => view.path === part.screen) ? part.screen : homePath;
+    const [sourceDuration, fileDuration] = [files[sourcePath]?.duration, files[path]?.duration];
+    return { ...part, path, sourcePath, offset: sourceDuration && fileDuration ? sourceDuration - fileDuration : 0 };
   }
 
-  function getScreen({ path, offset }) {
-    return path === clip.path ? null : { path, shift: offset };
+  function getScreen({ path, sourcePath, offset }) {
+    return path === sourcePath ? null : { path, shift: offset };
   }
 
-  function getView(filePath) {
-    return views.find((view) => view.path === filePath) || null;
+  function getView({ path, sourcePath }) {
+    return sources[sourcePath].views.find((view) => view.path === path) || null;
   }
 
-  function resolvePath(filePath) {
-    return multiScreen && views.some((view) => view.path === filePath) ? filePath : homePath;
-  }
-
-  function loadGroup(cancelledRef) {
-    window.clipx?.getClipGroup?.(clip.path)
-      .then((clipGroup) => {
-        if (!cancelledRef?.cancelled) {
-          setGroup(clipGroup);
-        }
-      })
-      .catch((error) => console.error("Failed to load the clip's group:", error));
+  function getLabel(part) {
+    const screens = new Set(sections.filter(({ sourcePath }) => sourcePath === part.sourcePath).map(({ path }) => path));
+    const title = `${files[part.path]?.failed ? "Can't open " : ""}${getFileTitle(part.sourcePath)}`;
+    return [clipPaths.length > 1 && title, screens.size > 1 && getView(part)?.label].filter(Boolean).join(" · ");
   }
 
   useEffect(() => {
@@ -132,28 +198,6 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, tex
     };
   }, [usedPaths.join("|")]);
 
-  useEffect(() => {
-    const cancelledRef = { cancelled: false };
-    setGroup(null);
-    loadGroup(cancelledRef);
-
-    return () => {
-      cancelledRef.cancelled = true;
-    };
-  }, [clip.path]);
-
-  useEffect(() => {
-    if (!group || typeof window.clipx?.onLocalClipIndexChanged !== "function") {
-      return undefined;
-    }
-
-    return window.clipx.onLocalClipIndexChanged((event) => {
-      if (event?.type === "removed" && event.clip?.path !== clip.path && group.files.some((file) => file.path === event.clip?.path)) {
-        loadGroup();
-      }
-    });
-  }, [group]);
-
   const getTime = useCallback(() => playerRef.current?.currentTime ?? null, [playerRef]);
 
   function getPicture() {
@@ -162,8 +206,8 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, tex
     return { element, crop: playerSections[position].crop, vertical, gap, paused };
   }
 
-  function getRate({ screen }) {
-    return frameRatesRef.current[screen?.path ?? clip.path] ?? DEFAULT_FRAME_RATE;
+  function getRate({ screen, clip: added }) {
+    return frameRatesRef.current[screen?.path ?? added?.path ?? clip.path] ?? DEFAULT_FRAME_RATE;
   }
 
   function getSavedRate() {
@@ -184,7 +228,7 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, tex
     if (e.key === "i" || e.key === "o") {
       const edge = e.key === "i" ? "start" : "end";
       const target = gap && edge === "end" ? index - 1 : index;
-      onTrim(sections[target].index, edge, clamp(time, ...getTrimRange(sections, target, edge, duration)));
+      onTrim(sections[target].index, edge, clamp(time, ...getTrimRange(sections, target, edge)));
     }
     if ((e.key === "," || e.key === ".") && !(e.repeat && playerRef.current?.element?.seeking)) {
       playerRef.current?.pause();
@@ -198,19 +242,20 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, tex
     }
   }
 
+  const targetPart = playheadPart.sourcePath === clip.path ? playheadPart : addFile({ clip: null, screen: null });
+
   return {
-    group,
-    levelTracks,
-    mix,
+    main,
+    soundTracks,
     sounds,
-    views,
-    multiScreen,
-    homePath,
+    getSource: (part) => sources[part.sourcePath],
+    hasScreens: Object.values(sources).some(({ multiScreen }) => multiScreen),
     playheadPart,
     inGap,
-    frontView: getView(playheadPart.path),
-    screen: getScreen(playheadPart),
-    mixedScreens: usedPaths.length > 1,
+    targetView: getView(targetPart),
+    screen: getScreen(targetPart),
+    mixedScreens: usedPaths.length > 1 || clipPaths.length > 1,
+    merged: clipPaths.length > 1,
     frame,
     videoRatio: frame.width / frame.height,
     currentTime,
@@ -220,11 +265,11 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, tex
     getFrameLength: (time) => getFrameLength(frameParts, time, getRate, getSavedRate()),
     duration,
     vertical,
-    sections: usedPaths.length > 1 ? sections.map((part) => ({ ...part, label: getView(part.path)?.label })) : sections,
+    sections: sections.map((part) => ({ ...part, label: getLabel(part) })),
     fileSections,
     playerSections,
     timelineLoaded: duration > 0 && usedPaths.every((filePath) => files[filePath]),
-    handlePartChange: (video, part) => follow(video, part.offset, part.muted),
+    handlePartChange: (video, part) => follow(part.sourcePath, video, part.offset, part.muted),
     handleTimeUpdate: setCurrentTime,
     handleKeyDown,
     seek,
