@@ -205,19 +205,30 @@ export default function ClipEditor({
 
   useEffect(() => {
     let cancelled = false;
+
+    function loadUploadId() {
+      window.clipx.getLocalClip(clip.path)
+        .then((localClip) => {
+          if (!cancelled) {
+            setUploadId(localClip?.uploadId);
+          }
+        })
+        .catch((error) => console.error("Failed to load the clip's upload:", error));
+    }
+
     setUploadId(clip.uploadId);
-    window.clipx.getLocalClip(clip.path)
-      .then((localClip) => {
-        if (!cancelled) {
-          setUploadId(localClip?.uploadId);
-        }
-      })
-      .catch((error) => console.error("Failed to load the clip's upload:", error));
+    loadUploadId();
+    const unsubscribe = window.clipx.onLocalClipIndexChanged((event) => {
+      if (event?.clip?.path === clip.path || event?.clip?.savedMetadata?.originalPath === clip.path) {
+        loadUploadId();
+      }
+    });
 
     return () => {
       cancelled = true;
+      unsubscribe();
     };
-  }, [clip.path, uploading]);
+  }, [clip.path]);
 
   return (
     <div className="clip-editor-container" {...backdropProps}>
@@ -265,6 +276,7 @@ export default function ClipEditor({
           <Typography
             variant="h5"
             sx={{
+              flex: "1 1 240px",
               minWidth: 0,
               textAlign: "left",
               fontWeight: "bold",

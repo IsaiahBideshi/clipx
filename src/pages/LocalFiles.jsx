@@ -123,6 +123,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
   const loadingPageRef = useRef(false);
   const pendingResetRef = useRef(false);
   const requestVersionRef = useRef(0);
+  const menuRequestRef = useRef(0);
   const scrollElementRef = useRef(null);
   const loadedViewRef = useRef(null);
 
@@ -191,6 +192,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
   }, [searchParams]);
 
   async function openContextMenu(clip, position) {
+    const request = ++menuRequestRef.current;
     let original = null;
     if (clip.collection === "saved") {
       try {
@@ -199,7 +201,9 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
         console.error("Failed to load the original clip:", error);
       }
     }
-    setContextMenu({ clip, position, original });
+    if (request === menuRequestRef.current) {
+      setContextMenu({ clip, position, original });
+    }
   }
 
   function goToUpload(uploadId) {
