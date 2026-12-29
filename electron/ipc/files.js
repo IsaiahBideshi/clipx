@@ -5,7 +5,7 @@ import { saveClipImage } from "../services/clipImageService.js";
 import { listClipSounds, openSoundSearch, removeClipSound, saveClipSound } from "../services/clipSoundService.js";
 import { searchGifs } from "../services/klipyService.js";
 import { generateThumbnail, scanFolder, openInExplorer } from "../services/fileService.js";
-import { addClipUpload, clipIndexEvents, getClipDraft, getClipGroup, getClipUploadIds, getLocalClipSummary, getOriginalClip, getSavedClip, listLocalClips, markIndexedClipSeen, refreshLocalClipIndex, removeClipUpload, saveClipDraft } from "../services/clipIndexService.js";
+import { addClipUpload, clipIndexEvents, getClipDraft, getClipGroup, getClipUploadIds, getLocalClip, getLocalClipSummary, getOriginalClip, getSavedClip, listLocalClips, markIndexedClipSeen, refreshLocalClipIndex, removeClipUpload, saveClipDraft } from "../services/clipIndexService.js";
 
 let clipIndexForwarderRegistered = false;
 
@@ -77,6 +77,10 @@ export function registerFileIpcHandlers() {
 
   ipcMain.handle("local-clips:get-group", async (_event, clipPath) => {
     return typeof clipPath === "string" ? getClipGroup(clipPath) : null;
+  });
+
+  ipcMain.handle("local-clips:get", async (_event, clipPath) => {
+    return typeof clipPath === "string" ? getLocalClip(clipPath) : null;
   });
 
   ipcMain.handle("local-clips:get-original", async (_event, clipPath) => {

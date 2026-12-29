@@ -105,7 +105,7 @@ export default function App() {
     }
 
     if (event.type === "success") {
-      upsertLocalNotification("save", event.id, { status: "saved" });
+      upsertLocalNotification("save", event.id, { status: "saved", savedPath: event.savedPath });
       return;
     }
 
@@ -128,7 +128,7 @@ export default function App() {
     }
 
     if (event.type === "success") {
-      upsertLocalNotification("upload", event.id, { status: "uploaded", shareUrl: event.shareUrl });
+      upsertLocalNotification("upload", event.id, { status: "uploaded", clipId: event.clipId, shareUrl: event.shareUrl });
       queryClient.invalidateQueries({ queryKey: ["library", "newClips"] });
       queryClient.invalidateQueries({ queryKey: ["library", "clips", "uploadedGames"] });
       return;

@@ -6,7 +6,7 @@ import ClipContextMenu from "../components/ClipContextMenu.jsx";
 import { FilterPanel, PageHero } from "../components/PageFilters.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import FolderOffIcon from "@mui/icons-material/FolderOff";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import SearchIcon from "@mui/icons-material/Search";
@@ -142,6 +142,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
   const gridClips = useMemo(() => (pendingClips.length ? [...pendingClips, ...clips] : clips), [pendingClips, clips]);
   const { session } = useAuthSession();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const optionsQuery = useQuery({
     queryKey: ["localFiles", "options"],
@@ -174,6 +175,20 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
       .then((ids) => Promise.all(ids.map((id) => window.clipx.removeClipUpload(id))))
       .catch((error) => console.error("Failed to sync uploaded clips:", error));
   }, [session]);
+
+  useEffect(() => {
+    const savedPath = searchParams.get("saved");
+    if (!savedPath) return;
+
+    setSearchParams({}, { replace: true });
+    setShowSavedFiles(true);
+    window.clipx.getLocalClip(savedPath)
+      .then((savedClip) => {
+        setEditorOpen(false);
+        setClip(savedClip);
+      })
+      .catch((error) => console.error("Failed to open the saved clip:", error));
+  }, [searchParams]);
 
   function clearFilters() {
     setNameInput("");
