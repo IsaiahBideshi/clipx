@@ -145,7 +145,7 @@ function SoundSettings({ item, onChange }) {
         <ToggleButton value={false}>Sound effect</ToggleButton>
         <ToggleButton value>Music</ToggleButton>
       </ToggleButtonGroup>
-      <h5>Volume <span>{item.volume}%</span></h5>
+      <h5>This sound's volume <span>{item.volume}%</span></h5>
       <Slider size="small" min={0} max={200} step={5} value={item.volume} aria-label="Sound volume" onChange={(_event, volume) => onChange({ volume })} />
       {fades.map(({ key, label }) => (
         <div key={key}>
@@ -183,6 +183,7 @@ export default function SoundOptions({ item, steps, error, volume, onFiles, onAd
       {error && <p className="part-options-error" role="alert">{error}</p>}
       <ItemHeading title={item?.name} steps={steps} onDelete={onDelete} />
       {item && <SoundSettings item={item} onChange={onChange} />}
+      {!item && steps.count > 0 && <p className="part-options-note">Click a sound on the timeline to change its own volume and fades.</p>}
       {children}
       <SoundSearch />
       <SoundList volume={volume} onAdd={onAdd} />
