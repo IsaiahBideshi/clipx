@@ -162,3 +162,12 @@
 .search-actions .search-clear {
   margin-left: auto;
 }
+
+.search-actions .search-group-sessions {
+  margin-left: auto;
+  margin-right: 0;
+}
+
+.search-actions .search-group-sessions + .search-clear {
+  margin-left: 0;
+}
