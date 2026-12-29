@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { closeGap, deleteSection, getFrameLength, getFrameTime, moveSection, setSectionSpeed, splitSection, trimSection } from "../src/lib/sections.js";
-import { addText, changeParts, changeText, deletePart, getTextRange, getTextRows, getTextSpans, getVisibleTexts, wrapText } from "../src/lib/texts.js";
+import { addText, changeParts, changeText, deletePart, getSteps, getTextRange, getTextRows, getTextSpans, getVisibleTexts, wrapText } from "../src/lib/texts.js";
 
 const DURATION = 60;
 const whole = [{ start: 0, end: null, screen: null, moved: 0 }];
@@ -23,6 +23,18 @@ test("a new subtitle goes in the next free place and takes the others' style", (
   assert.deepEqual(spots(addText(subtitles, "subtitle", 4, 0, 60)).at(-1), [4, 1]);
   assert.deepEqual(spots(addText([subtitle(5), subtitle(8.1)], "subtitle", 6, 0, 60)).at(-1), [11.1, 3]);
   assert.deepEqual(spots(addText([subtitle(50, 10)], "subtitle", 55, 0, 60)).at(-1), [57, 3]);
+});
+
+test("the arrows go through items in the order they're on the timeline", () => {
+  const texts = [subtitle(8), text(1), subtitle(2), { kind: "image", at: 5, length: 1 }, subtitle(5)];
+  const find = (...args) => {
+    const { position, count, previous, next } = getSteps(texts, ...args);
+    return [position, count, previous?.index, next?.index];
+  };
+  assert.deepEqual(find(["subtitle"], 4, 0), [1, 3, 2, 0]);
+  assert.deepEqual(find(["subtitle"], 0, 0), [2, 3, 4, undefined]);
+  assert.deepEqual(find(["text", "subtitle"], null, 5), [-1, 4, 4, 0]);
+  assert.deepEqual(find(["sound"], null, 5), [-1, 0, undefined, undefined]);
 });
 
 test("changing one subtitle's style changes them all, but not its words or time", () => {

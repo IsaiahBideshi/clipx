@@ -35,6 +35,18 @@ export function getTextEnd({ at, length }) {
   return at + length;
 }
 
+export function getSteps(texts, kinds, selected, time) {
+  const items = texts
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => kinds.includes(item.kind))
+    .sort((a, b) => a.item.at - b.item.at);
+  const position = items.findIndex(({ index }) => index === selected);
+  const [previous, next] = position === -1
+    ? [items.findLast(({ item }) => item.at <= time), items.find(({ item }) => item.at > time)]
+    : [items[position - 1], items[position + 1]];
+  return { position, count: items.length, previous, next };
+}
+
 function getDepth({ kind }) {
   return UNDER_TEXT.indexOf(kind);
 }

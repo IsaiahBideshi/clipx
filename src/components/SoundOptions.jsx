@@ -3,11 +3,11 @@ import { Button, IconButton, InputAdornment, Slider, TextField, ToggleButton, To
 import { useQuery } from "@tanstack/react-query";
 import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import MusicNoteIcon from "@mui/icons-material/MusicNote";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import StopIcon from "@mui/icons-material/Stop";
+import ItemHeading from "./ItemHeading.jsx";
 import { SOUND_TYPES, toSoundItem } from "../lib/sounds.js";
 import { formatTimecode } from "../lib/timeline.js";
 
@@ -135,16 +135,12 @@ function SoundList({ volume, onAdd }) {
   );
 }
 
-function SoundSettings({ item, onChange, onDelete }) {
+function SoundSettings({ item, onChange }) {
   const longestFade = Math.min(MAX_FADE_SECONDS, item.length);
   const fades = [{ key: "fadeIn", label: "Fade in" }, { key: "fadeOut", label: "Fade out" }];
 
   return (
     <>
-      <div className="text-options-heading image-options-heading">
-        <p className="eyebrow" title={item.name}>{item.name}</p>
-        <Button size="small" color="error" startIcon={<DeleteOutlineIcon />} onClick={onDelete}>Delete</Button>
-      </div>
       <ToggleButtonGroup exclusive fullWidth size="small" color="primary" aria-label="Kind of sound" value={item.music} onChange={(_event, music) => music !== null && onChange({ music })}>
         <ToggleButton value={false}>Sound effect</ToggleButton>
         <ToggleButton value>Music</ToggleButton>
@@ -161,7 +157,7 @@ function SoundSettings({ item, onChange, onDelete }) {
   );
 }
 
-export default function SoundOptions({ item, error, volume, onFiles, onAdd, onChange, onDelete, children }) {
+export default function SoundOptions({ item, steps, error, volume, onFiles, onAdd, onChange, onDelete, children }) {
   return (
     <div
       className="part-options sound-options"
@@ -185,7 +181,8 @@ export default function SoundOptions({ item, error, volume, onFiles, onAdd, onCh
         />
       </Button>
       {error && <p className="part-options-error" role="alert">{error}</p>}
-      {item && <SoundSettings item={item} onChange={onChange} onDelete={onDelete} />}
+      <ItemHeading title={item?.name} steps={steps} onDelete={onDelete} />
+      {item && <SoundSettings item={item} onChange={onChange} />}
       {children}
       <SoundSearch />
       <SoundList volume={volume} onAdd={onAdd} />

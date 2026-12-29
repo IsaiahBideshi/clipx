@@ -161,8 +161,7 @@
   margin-bottom: 14px;
 }
 
-.text-options-add .MuiButton-root,
-.text-options-heading .MuiButton-root {
+.text-options-add .MuiButton-root {
   text-transform: none;
 }
 
@@ -175,13 +174,10 @@
   text-transform: none;
 }
 
-.text-options-steps {
-  display: flex;
-  margin: 0 auto 0 6px;
-}
-
-.text-options-heading .MuiButton-root {
+.text-options-heading .MuiButton-root,
+.item-heading .MuiButton-root {
   flex-shrink: 0;
+  text-transform: none;
 }
 
 .text-options-heading {
@@ -191,12 +187,16 @@
   margin-bottom: 8px;
 }
 
-.image-options-heading {
+.item-heading {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  margin-top: 14px;
+  min-height: 34px;
+  margin: 14px 0 8px;
 }
 
-.image-options-heading .eyebrow {
+.item-heading .eyebrow {
+  flex: 1;
   min-width: 0;
   margin: 0;
   overflow: hidden;
@@ -204,8 +204,31 @@
   white-space: nowrap;
 }
 
-.image-options-heading .MuiButton-root {
+.item-heading-steps {
+  display: flex;
   flex-shrink: 0;
+  align-items: center;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.size-field-number {
+  box-sizing: border-box;
+  width: 48px;
+  margin-right: 4px;
+  padding: 2px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  background: none;
+  color: #f7f8ff;
+  font: inherit;
+  text-align: right;
+  appearance: textfield;
+}
+
+.size-field-number::-webkit-inner-spin-button {
+  appearance: none;
 }
 
 .part-options h5 span {

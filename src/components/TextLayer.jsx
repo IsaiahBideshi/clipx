@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isView } from "../../electron/utils/clipEffects.js";
-import { drawEffects, ZOOM_SIZES } from "../lib/effects.js";
+import { BLUR_SIZES, drawEffects, ZOOM_SIZES } from "../lib/effects.js";
 import { locateFrame, useImages } from "../lib/images.js";
 import { drawTexts, getTextBox, getVisibleTexts, TEXT_SIZES } from "../lib/texts.js";
 import { clamp, snapTime } from "../lib/timeline.js";
@@ -8,7 +8,6 @@ import "./textlayer.css";
 
 const DRAG_START_PIXELS = 4;
 const SNAP_PIXELS = 8;
-const MIN_BLUR_SIZE = 0.03;
 const CORNERS = [[1, 1], [0, 1], [1, 0], [0, 0]];
 
 export default function TextLayer({ texts, frame, currentTime, getTime, getPicture, selected = null, onSelect, onMove, onEdit }) {
@@ -108,7 +107,7 @@ export default function TextLayer({ texts, frame, currentTime, getTime, getPictu
         const stretch = (from, length, side, change) => {
           const fixed = from + (1 - side) * length;
           const direction = side ? 1 : -1;
-          const next = clamp(length + direction * change, MIN_BLUR_SIZE, side ? 1 - fixed : fixed);
+          const next = clamp(length + direction * change, BLUR_SIZES[0], side ? 1 - fixed : fixed);
           return [fixed + (direction * next) / 2, next];
         };
         const [x, width] = stretch(drag.box.left, drag.box.width, drag.corner[0], moved[0] / size.width);
