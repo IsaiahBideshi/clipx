@@ -1,11 +1,12 @@
 import { Button, Slider, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import BlurOnIcon from "@mui/icons-material/BlurOn";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import FilterBAndWIcon from "@mui/icons-material/FilterBAndW";
 import FlashOnIcon from "@mui/icons-material/FlashOn";
 import VibrationIcon from "@mui/icons-material/Vibration";
 import ZoomInIcon from "@mui/icons-material/ZoomIn";
-import { NEW_EFFECTS, ZOOM_SIZES } from "../lib/effects.js";
+import ItemHeading from "./ItemHeading.jsx";
+import SizeField from "./SizeField.jsx";
+import { BLUR_SIZES, NEW_EFFECTS, ZOOM_SIZES } from "../lib/effects.js";
 
 const ICONS = { zoom: ZoomInIcon, blur: BlurOnIcon, shake: VibrationIcon, flash: FlashOnIcon, gray: FilterBAndWIcon };
 const HINTS = {
@@ -22,7 +23,9 @@ const LOOKS = [
   { value: "pixels", label: "Pixelated" },
 ];
 
-export default function EffectOptions({ item, onAdd, onChange, onDelete }) {
+const BLUR_SIDES = [{ side: "width", label: "Width" }, { side: "height", label: "Height" }];
+
+export default function EffectOptions({ item, steps, onAdd, onChange, onDelete }) {
   return (
     <div className="part-options" onPointerUp={() => document.activeElement?.blur()}>
       <div className="text-options-add">
@@ -31,27 +34,23 @@ export default function EffectOptions({ item, onAdd, onChange, onDelete }) {
           return <Button key={effect} variant="outlined" size="small" startIcon={<Icon />} onClick={() => onAdd(effect)}>{name}</Button>;
         })}
       </div>
+      <ItemHeading title={item?.name} steps={steps} onDelete={onDelete} />
       {!item && <p className="part-options-note">Effects start at the playhead. Drag their ends on the timeline to change how long they last. Text and images stay on top.</p>}
 
       {item && (
         <>
-          <div className="text-options-heading">
-            <p className="eyebrow">{item.name}</p>
-            <Button size="small" color="error" startIcon={<DeleteOutlineIcon />} onClick={onDelete}>Delete</Button>
-          </div>
           <p className="part-options-note">{HINTS[item.effect] ?? "Drag its ends on the timeline to change how long it lasts."}</p>
 
           {item.effect === "zoom" && (
             <>
-              <h5>Zoom <span>{(1 / item.size).toFixed(1)}×</span></h5>
-              <Slider
-                size="small"
+              <SizeField
+                label="Zoom"
+                unit="×"
                 min={1 / ZOOM_SIZES[1]}
                 max={1 / ZOOM_SIZES[0]}
-                step={0.05}
+                step={0.1}
                 value={1 / item.size}
-                aria-label="Zoom"
-                onChange={(_event, value) => onChange({ size: 1 / value })}
+                onChange={(zoom, typing) => onChange({ size: 1 / zoom }, typing)}
               />
               <h5 id="effect-move">Movement</h5>
               <ToggleButtonGroup exclusive fullWidth size="small" color="primary" aria-labelledby="effect-move" value={item.move} onChange={(_event, move) => move && onChange({ move })}>
@@ -66,6 +65,16 @@ export default function EffectOptions({ item, onAdd, onChange, onDelete }) {
               <ToggleButtonGroup exclusive fullWidth size="small" color="primary" aria-labelledby="effect-look" value={item.look} onChange={(_event, look) => look && onChange({ look })}>
                 {LOOKS.map(({ value, label }) => <ToggleButton key={value} value={value}>{label}</ToggleButton>)}
               </ToggleButtonGroup>
+              {BLUR_SIDES.map(({ side, label }) => (
+                <SizeField
+                  key={side}
+                  label={label}
+                  min={BLUR_SIZES[0] * 100}
+                  max={BLUR_SIZES[1] * 100}
+                  value={item[side] * 100}
+                  onChange={(size, typing) => onChange({ [side]: size / 100 }, typing)}
+                />
+              ))}
             </>
           )}
 

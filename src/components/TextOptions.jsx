@@ -1,11 +1,10 @@
 import { useRef } from "react";
-import { Button, IconButton, LinearProgress, Slider, TextField, ToggleButton, ToggleButtonGroup, Tooltip } from "@mui/material";
-import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import { Button, LinearProgress, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import ClosedCaptionIcon from "@mui/icons-material/ClosedCaption";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import SubtitlesIcon from "@mui/icons-material/Subtitles";
 import TitleIcon from "@mui/icons-material/Title";
+import ItemHeading from "./ItemHeading.jsx";
+import SizeField from "./SizeField.jsx";
 import { TEXT_FONTS, TEXT_SIZES } from "../lib/texts.js";
 
 const LOOKS = [
@@ -51,14 +50,14 @@ function AutoCaptions({ captions, disabled, onStart }) {
   );
 }
 
-export default function TextOptions({ item, inputRef, captions, canCaption, position, count, onAdd, onCaptions, onStep, onChange, onDelete, onDeleteAll }) {
+export default function TextOptions({ item, inputRef, captions, canCaption, steps, onAdd, onCaptions, onChange, onDelete, onDeleteAll }) {
   const typingRef = useRef(null);
   const startTyping = () => {
     typingRef.current = {};
   };
-  const step = (direction) => {
+  const stepTo = (target) => {
     startTyping();
-    onStep(direction);
+    steps.onStep(target);
   };
 
   return (
@@ -68,6 +67,12 @@ export default function TextOptions({ item, inputRef, captions, canCaption, posi
         <Button variant="outlined" size="small" startIcon={<SubtitlesIcon />} onClick={() => onAdd("subtitle")}>Add subtitle</Button>
       </div>
       <AutoCaptions captions={captions} disabled={!canCaption} onStart={onCaptions} />
+      <ItemHeading
+        title={item?.kind === "subtitle" ? "Subtitle" : "Text"}
+        steps={{ ...steps, onStep: stepTo }}
+        nextHint="Next (Ctrl + Enter)"
+        onDelete={onDelete}
+      />
       {!item && (
         <p className="part-options-note">
           Text can go anywhere on the video. Subtitles share one place and style, and Auto captions writes them from what's said into your mic. Click one on the video or the timeline to change it.
@@ -76,20 +81,6 @@ export default function TextOptions({ item, inputRef, captions, canCaption, posi
 
       {item && (
         <>
-          <div className="text-options-heading">
-            <p className="eyebrow">{item.kind === "subtitle" ? `Subtitle ${position + 1} of ${count}` : "Text"}</p>
-            {item.kind === "subtitle" && (
-              <div className="text-options-steps">
-                <Tooltip title="Previous subtitle">
-                  <span><IconButton size="small" aria-label="Previous subtitle" disabled={position === 0} onClick={() => step(-1)}><ChevronLeftIcon /></IconButton></span>
-                </Tooltip>
-                <Tooltip title="Next subtitle (Ctrl + Enter)">
-                  <span><IconButton size="small" aria-label="Next subtitle" disabled={position === count - 1} onClick={() => step(1)}><ChevronRightIcon /></IconButton></span>
-                </Tooltip>
-              </div>
-            )}
-            <Button size="small" color="error" startIcon={<DeleteOutlineIcon />} onClick={onDelete}>Delete</Button>
-          </div>
           <TextField
             fullWidth
             multiline
@@ -104,9 +95,11 @@ export default function TextOptions({ item, inputRef, captions, canCaption, posi
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 e.target.blur();
-              } else if (e.key === "Enter" && e.ctrlKey && item.kind === "subtitle") {
+              } else if (e.key === "Enter" && e.ctrlKey) {
                 e.preventDefault();
-                step(1);
+                if (steps.next) {
+                  stepTo(steps.next);
+                }
               }
             }}
           />
@@ -114,7 +107,7 @@ export default function TextOptions({ item, inputRef, captions, canCaption, posi
           {item.kind === "subtitle" && (
             <div className="text-options-heading">
               <p className="part-options-note">The style and place below apply to every subtitle.</p>
-              {count > 1 && <Button size="small" color="error" onClick={onDeleteAll}>Delete all</Button>}
+              {steps.count > 1 && <Button size="small" color="error" onClick={onDeleteAll}>Delete all</Button>}
             </div>
           )}
 
@@ -125,15 +118,13 @@ export default function TextOptions({ item, inputRef, captions, canCaption, posi
             ))}
           </ToggleButtonGroup>
 
-          <h5>Size</h5>
-          <Slider
-            size="small"
+          <SizeField
+            label="Size"
             min={TEXT_SIZES.text[0] * 100}
             max={TEXT_SIZES.text[1] * 100}
             step={0.5}
             value={item.size * 100}
-            aria-label="Text size"
-            onChange={(_event, value) => onChange({ size: value / 100 })}
+            onChange={(size, typing) => onChange({ size: size / 100 }, typing)}
           />
 
           <h5 id="text-look">Look</h5>

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Button, Slider, TextField } from "@mui/material";
+import { Button, TextField } from "@mui/material";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import AddPhotoAlternateIcon from "@mui/icons-material/AddPhotoAlternate";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import ItemHeading from "./ItemHeading.jsx";
+import SizeField from "./SizeField.jsx";
 import { IMAGE_TYPES } from "../lib/images.js";
 import { TEXT_SIZES } from "../lib/texts.js";
 
@@ -77,7 +78,7 @@ function blurControls() {
   }
 }
 
-export default function ImageOptions({ item, error, onFiles, onAdd, onChange, onDelete }) {
+export default function ImageOptions({ item, steps, error, onFiles, onAdd, onChange, onDelete }) {
   return (
     <div className="part-options" onClick={blurControls}>
       <Button component="label" fullWidth variant="outlined" size="small" startIcon={<AddPhotoAlternateIcon />} sx={{ textTransform: "none" }}>
@@ -96,22 +97,15 @@ export default function ImageOptions({ item, error, onFiles, onAdd, onChange, on
       {error && <p className="part-options-error" role="alert">{error}</p>}
       {!item && <p className="part-options-note">You can also drop files on the video or the timeline, or paste a picture with Ctrl + V.</p>}
 
+      <ItemHeading title={item?.name} steps={steps} onDelete={onDelete} />
       {item && (
-        <>
-          <div className="text-options-heading image-options-heading">
-            <p className="eyebrow" title={item.name}>{item.name}</p>
-            <Button size="small" color="error" startIcon={<DeleteOutlineIcon />} onClick={onDelete}>Delete</Button>
-          </div>
-          <h5>Size</h5>
-          <Slider
-            size="small"
-            min={MIN_SIZE * 100}
-            max={MAX_SIZE * 100}
-            value={item.size * 100}
-            aria-label="Image size"
-            onChange={(_event, value) => onChange({ size: value / 100 })}
-          />
-        </>
+        <SizeField
+          label="Size"
+          min={MIN_SIZE * 100}
+          max={MAX_SIZE * 100}
+          value={item.size * 100}
+          onChange={(size, typing) => onChange({ size: size / 100 }, typing)}
+        />
       )}
 
       <GifSearch onAdd={onAdd} />

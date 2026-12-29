@@ -1,7 +1,8 @@
 import { getBlockSize, getBlurRadius, getEffectBox, getPixelArea, getView, isView, sortEffects } from "../../electron/utils/clipEffects.js";
 import { isInClip } from "./sections.js";
 
-export const ZOOM_SIZES = [0.2, 0.9];
+export const ZOOM_SIZES = [0.2, 1 / 1.1];
+export const BLUR_SIZES = [0.03, 1];
 export const NEW_EFFECTS = {
   zoom: { name: "Zoom in", seconds: 2, x: 0.5, y: 0.5, size: 0.5, move: "smooth" },
   blur: { name: "Blur", seconds: 3, x: 0.5, y: 0.5, width: 0.3, height: 0.3, look: "blur", strength: 40 },

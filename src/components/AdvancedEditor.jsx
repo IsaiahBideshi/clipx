@@ -32,7 +32,7 @@ import { importImage } from "../lib/images.js";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
 import { addClips, changeSection, closeGap, deleteSection, getSectionEnd, locateTime, moveSection, resolveSections, setSectionSpeed, splitSection, trimSection } from "../lib/sections.js";
 import { importSound, isSoundFile } from "../lib/sounds.js";
-import { addSubtitles, addText, changeParts, changeText, deletePart, getVisibleTexts } from "../lib/texts.js";
+import { addSubtitles, addText, changeParts, changeText, deletePart, getSteps, getVisibleTexts } from "../lib/texts.js";
 import { clamp } from "../lib/timeline.js";
 import { toClipxUrl } from "../lib/trackMix.js";
 import "./advancededitor.css";
@@ -64,11 +64,8 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   const captions = useCaptions();
   const currentText = edit.texts[selectedText];
   const currentTab = currentText && ITEM_TABS[currentText.kind];
-  const subtitles = edit.texts
-    .map((item, index) => ({ item, index }))
-    .filter(({ item }) => item.kind === "subtitle")
-    .sort((a, b) => a.item.at - b.item.at);
-  const subtitlePosition = subtitles.findIndex(({ index }) => index === selectedText);
+  const tabKinds = Object.keys(ITEM_TABS).filter((kind) => ITEM_TABS[kind] === tab);
+  const steps = { ...getSteps(edit.texts, currentTab === tab ? [currentText.kind] : tabKinds, selectedText, currentTime), onStep: stepTo };
   const inGap = selected === null && playback.inGap;
   const currentPart = playback.sections.find(({ index }) => index === selected) ?? (inGap ? null : playheadPart);
   const shownSource = playback.getSource(currentPart ?? playheadPart);
@@ -116,15 +113,18 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
     change((current) => ({ ...current, texts: changeText(current.texts, index, patch) }), step);
   }
 
-  function showText(item) {
-    if (item.kind === "sound") {
-      return;
-    }
+  function isShownAt(item, time) {
+    return item.kind === "sound" || getVisibleTexts([item], time).length > 0;
+  }
 
-    const isShownAt = (time) => getVisibleTexts([item], time).length > 0;
-    if (!isShownAt(playback.getFrameTime() ?? currentTime)) {
-      const first = playback.getFrameTime(item.at);
-      seek(isShownAt(first) ? first : playback.getFrameTime(first + playback.getFrameLength(first)));
+  function seekToItem(item) {
+    const first = playback.getFrameTime(item.at);
+    seek(isShownAt(item, first) ? first : playback.getFrameTime(first + playback.getFrameLength(first)));
+  }
+
+  function showText(item) {
+    if (!isShownAt(item, playback.getFrameTime() ?? currentTime)) {
+      seekToItem(item);
     }
   }
 
@@ -171,14 +171,11 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
     return `Added ${count} ${count === 1 ? "subtitle" : "subtitles"}. Check the words: slang and accents are often misheard.`;
   }
 
-  function stepSubtitle(direction) {
-    const next = subtitles[subtitlePosition + direction];
-    if (next) {
-      playerRef.current?.pause();
-      flushSync(() => selectText(next.index));
-      showText(next.item);
-      textInputRef.current?.focus();
-    }
+  function stepTo({ item, index }) {
+    playerRef.current?.pause();
+    flushSync(() => selectText(index));
+    seekToItem(item);
+    textInputRef.current?.focus();
   }
 
   function deleteSubtitles() {
@@ -483,11 +480,9 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
               inputRef={textInputRef}
               captions={captions}
               canCaption={playback.timelineLoaded}
-              position={subtitlePosition}
-              count={subtitles.length}
+              steps={steps}
               onAdd={insert}
               onCaptions={startCaptions}
-              onStep={stepSubtitle}
               onChange={changeCurrentText}
               onDelete={deleteCurrent}
               onDeleteAll={deleteSubtitles}
@@ -496,6 +491,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
           {tab === "images" && (
             <ImageOptions
               item={currentTab === "images" ? currentText : null}
+              steps={steps}
               error={fileError?.tab === "images" ? fileError.message : null}
               onFiles={addFiles}
               onAdd={({ src, name, ratio }) => insert("image", [{ src, name, ratio }])}
@@ -506,6 +502,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
           {tab === "effects" && (
             <EffectOptions
               item={currentTab === "effects" ? currentText : null}
+              steps={steps}
               onAdd={(effect) => insert("effect", [{ effect }])}
               onChange={changeCurrentText}
               onDelete={deleteCurrent}
@@ -514,6 +511,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
           {tab === "audio" && (
             <SoundOptions
               item={currentTab === "audio" ? currentText : null}
+              steps={steps}
               error={fileError?.tab === "audio" ? fileError.message : null}
               volume={muted ? 0 : volume}
               onFiles={addFiles}
