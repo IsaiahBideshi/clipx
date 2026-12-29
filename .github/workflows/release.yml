@@ -146,15 +146,28 @@ jobs:
     needs: [resolve, build-and-release]
     if: needs.build-and-release.outputs.already_released == 'false' && !contains(needs.resolve.outputs.tag, '-')
     runs-on: ubuntu-latest
+    concurrency:
+      group: promote-vercel
+      cancel-in-progress: false
 
     steps:
       - name: Promote this commit's Vercel deployment
         env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: |
-          url=$(npx --yes vercel@69 list --environment production --status READY --meta "githubCommitSha=$GITHUB_SHA" --json | jq -r '.deployments[0].url // empty')
+          releases=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName')
+          latest=$(sort -V <<< "$releases" | tail -n 1)
+          if [ "$TAG" != "$latest" ]; then
+            echo "::notice::$latest is the newest release, so $TAG isn't promoted."
+            exit 0
+          fi
+
+          deployments=$(npx --yes vercel@69 list --environment production --status READY --meta "githubCommitSha=$GITHUB_SHA" --json) || { echo "$deployments"; exit 1; }
+          url=$(jq -r '.deployments[0].url // empty' <<< "$deployments")
           if [ -z "$url" ]; then
             echo "::error::No ready Vercel production deployment for $GITHUB_SHA"
             exit 1

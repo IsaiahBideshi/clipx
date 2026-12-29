@@ -426,7 +426,7 @@ GitHub skips `pull_request` runs when the PR's head commit message contains `[sk
 ### Website and API
 
 - The website and API go live with a release, not on every `master` push. Vercel builds each `master` push as a production deployment but leaves it staged, because **Auto-assign Custom Production Domains** is off in the Vercel project (Settings → Environments → Production → Branch Tracking).
-- After `release.yml` publishes a release, its `promote-vercel` job finds the Vercel deployment for the released commit and promotes it to `clipx.bideshi.tech`. Pre-releases aren't promoted. The job fails if that commit has no ready production deployment; re-running the failed job retries only the promotion.
+- After `release.yml` publishes a release, its `promote-vercel` job finds the Vercel deployment for the released commit and promotes it to `clipx.bideshi.tech`. Pre-releases aren't promoted, and neither is a release older than the newest stable one, so re-running an old job can't put an older API live. Promotions run one at a time. The job fails if that commit has no ready production deployment; re-running the failed job retries only the promotion.
 - The job needs the `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` GitHub Actions secrets.
 - To put a website or API fix live without a release, promote its deployment in the Vercel dashboard.
 - Without a `VITE_DATABASE_URL`, dev builds use the live API, so they don't see unreleased endpoints. Set it to `https://clipx-isaiahbideshis-projects.vercel.app` to use the latest `master` deployment.
