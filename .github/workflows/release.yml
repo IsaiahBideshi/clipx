@@ -33,6 +33,8 @@ jobs:
   build-and-release:
     needs: resolve
     runs-on: windows-latest
+    outputs:
+      already_released: ${{ steps.existing.outputs.released }}
     concurrency:
       group: release-${{ needs.resolve.outputs.tag }}
       cancel-in-progress: false
@@ -139,3 +141,22 @@ jobs:
             dist/ClipX-Setup.exe
             dist/ClipX-Setup.exe.blockmap
             dist/latest.yml
+
+  promote-vercel:
+    needs: [resolve, build-and-release]
+    if: needs.build-and-release.outputs.already_released == 'false' && !contains(needs.resolve.outputs.tag, '-')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Promote this commit's Vercel deployment
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          url=$(npx --yes vercel@69 list --environment production --status READY --meta "githubCommitSha=$GITHUB_SHA" --json | jq -r '.deployments[0].url // empty')
+          if [ -z "$url" ]; then
+            echo "::error::No ready Vercel production deployment for $GITHUB_SHA"
+            exit 1
+          fi
+          npx --yes vercel@69 promote "$url"

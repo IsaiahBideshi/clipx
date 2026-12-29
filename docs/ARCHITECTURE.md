@@ -423,6 +423,15 @@ GitHub skips `pull_request` runs when the PR's head commit message contains `[sk
 - To rebuild a release's files from its own tag, run the **Rebuild release** workflow (`rebuild-release.yml`) with the tag. It replaces the installer, blockmap and `latest.yml` (keeping the release's original `releaseDate`; a tag whose build makes no `latest.yml`, like v1.0.2, has it removed) and leaves the notes and dates alone.
 - Release runs for the same tag share a concurrency group (`release-<tag>`, set after a small job resolves the tag), so only one runs at a time and a waiting run sees the release the one before it created. GitHub keeps at most one waiting run per group, so a newer run cancels the one already waiting. Each run builds the commit that triggered it, so if a later `master` push on the same version replaces a waiting tag run, the release is built from that later commit instead of the tagged one. Runs for different tags don't wait on each other.
 
+### Website and API
+
+- The website and API go live with a release, not on every `master` push. Vercel builds each `master` push as a production deployment but leaves it staged, because **Auto-assign Custom Production Domains** is off in the Vercel project (Settings → Environments → Production → Branch Tracking).
+- After `release.yml` publishes a release, its `promote-vercel` job finds the Vercel deployment for the released commit and promotes it to `clipx.bideshi.tech`. Pre-releases aren't promoted. The job fails if that commit has no ready production deployment; re-running the failed job retries only the promotion.
+- The job needs the `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` GitHub Actions secrets.
+- To put a website or API fix live without a release, promote its deployment in the Vercel dashboard.
+- Without a `VITE_DATABASE_URL`, dev builds use the live API, so they don't see unreleased endpoints. Set it to `https://clipx-isaiahbideshis-projects.vercel.app` to use the latest `master` deployment.
+- Promoting after a Vercel Instant Rollback turns auto-assign back on, so turn it off again.
+
 ### Pre-releases
 
 A version with a pre-release part (e.g. `1.3.0-beta.1`) is published as a GitHub pre-release. Stable installs skip it unless `CLIPX_ALLOW_PRERELEASE=true` is set in the user's environment (read by the main process at launch). Installs already on a pre-release keep getting pre-releases. `/api/latest-version` ignores pre-releases, so opted-in installs find them on launch, on the hourly check or via Check for updates, not the 20 s poll.
