@@ -22,8 +22,8 @@ export function isSoundFile({ name }) {
 export function getSoundTracks(texts) {
   const sounds = texts.filter(({ kind }) => kind === "sound");
   return [
-    sounds.some(({ music }) => !music) && { index: "effects", name: "Sound effects", kind: "effects" },
-    sounds.some(({ music }) => music) && { index: "music", name: "Music", kind: "music" },
+    sounds.some(({ music }) => !music) && { index: "effects", name: "All sound effects", kind: "effects" },
+    sounds.some(({ music }) => music) && { index: "music", name: "All music", kind: "music" },
   ].filter(Boolean);
 }
 

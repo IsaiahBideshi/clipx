@@ -40,7 +40,7 @@ test("sums the separated tracks with their volumes", () => {
   ]);
   assert.equal(
     options[1],
-    "[0:a:1]volume=1.5[a0];[0:a:2]volume=0[a1];[0:a:3]volume=2[a2];[a0][a1][a2]amix=inputs=3:normalize=0,alimiter=level=false:latency=true[mix]"
+    "[0:a:1]volume=1.5[a0];[0:a:2]volume=0[a1];[0:a:3]volume=2[a2];[a0][a1][a2]amix=inputs=3:normalize=0,asetpts='if(isnan(PTS),STARTPTS+NB_CONSUMED_SAMPLES/SR/TB,PTS)',alimiter=level=false:latency=true[mix]"
   );
   assert.deepEqual(options.slice(2), ["-map", "0:v:0", "-map", "[mix]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k"]);
 });
