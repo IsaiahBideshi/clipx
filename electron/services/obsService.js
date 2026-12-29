@@ -497,8 +497,8 @@ async function setupAudio(recorder, options, ensureInput, existingInputs) {
 
   await ensureInput(MIC_INPUT_NAME, "wasapi_input_capture");
   await recorderRequest(recorder, "SetInputMute", { inputName: MIC_INPUT_NAME, inputMuted: !options.clipMic });
-  await recorderRequest(recorder, "SetInputVolume", { inputName: MIC_INPUT_NAME, inputVolumeMul: 1 });
   await recorderRequest(recorder, "SetInputAudioTracks", { inputName: MIC_INPUT_NAME, inputAudioTracks: toAudioTrackMap(1, MIC_TRACK) });
+  await setVolumes(recorder, options);
   await syncMicrophone(recorder, options);
 
   for (const inputName of existingInputs) {
@@ -510,6 +510,11 @@ async function setupAudio(recorder, options, ensureInput, existingInputs) {
       await recorderRequest(recorder, "SetInputAudioTracks", { inputName, inputAudioTracks: toAudioTrackMap() });
     }
   }
+}
+
+async function setVolumes(recorder, options) {
+  await recorderRequest(recorder, "SetInputVolume", { inputName: DESKTOP_AUDIO_INPUT_NAME, inputVolumeMul: options.clipDesktopVolume / 100 });
+  await recorderRequest(recorder, "SetInputVolume", { inputName: MIC_INPUT_NAME, inputVolumeMul: options.clipMicVolume / 100 });
 }
 
 async function syncMicrophone(recorder, options) {
@@ -885,7 +890,7 @@ function waitForAppAudio(savedPath) {
   });
 }
 
-async function buildClipAppTracks(saved, appAudio, game, firstIndex) {
+async function buildClipAppTracks(saved, appAudio, game, firstIndex, volume) {
   const started = Date.now();
   const dumpDir = await appAudio.dir;
   if (!dumpDir) {
@@ -902,6 +907,7 @@ async function buildClipAppTracks(saved, appAudio, game, firstIndex) {
       apps: capturedApps,
       game,
       firstIndex,
+      volume,
       outputPath,
     });
     if (tracks.length) {
@@ -1060,7 +1066,7 @@ async function finishClip(take, savedFiles, results, active, options, duplicate,
   try {
     const mainSaved = savedFiles.find(({ recorder }) => recorder.key === "main");
     const keptTracks = getAudioTrackNames({ mic: options.clipMic }).filter((track) => track.kind !== "desktop");
-    const appTracks = appAudio ? await buildClipAppTracks(mainSaved, appAudio, clipGame.game, keptTracks.length + 1) : [];
+    const appTracks = appAudio ? await buildClipAppTracks(mainSaved, appAudio, clipGame.game, keptTracks.length + 1, options.clipDesktopVolume / 100) : [];
     const manifest = await finalizeClip(take, savedFiles, options, duplicate, clipGame, appTracks.length ? [...keptTracks, ...appTracks] : null);
     console.info(`ClipX: Saved a ${noun} in ${Date.now() - createdAt.getTime()} ms (${describeClip(manifest)}, ${savedFiles.length}/${results.length} files).`);
     const failedCount = results.length - savedFiles.length;
@@ -1289,7 +1295,8 @@ async function endRecording(current) {
     await resumeRecorders(current);
   }
 
-  const { options, startedAt } = current;
+  const { startedAt } = current;
+  const options = { ...current.options, clipDesktopVolume: appliedOptions.clipDesktopVolume };
   const createdAt = new Date();
   const wallSeconds = (createdAt.getTime() - startedAt) / 1000;
   const seconds = Math.max(1, Math.round(wallSeconds - current.pausedFrames / APP_SAMPLE_RATE));
@@ -1465,6 +1472,7 @@ async function applyOptions(next) {
       throw error;
     }
   } else {
+    await setVolumes(recorders.get("main"), next).catch((error) => console.error("ClipX: Failed to set the recording volumes:", error));
     syncAudio();
   }
 }

@@ -133,6 +133,18 @@ test("keeps the mic on for people who had a mic track", () => {
   assert.equal(getRecordingOptions({ clipAudioTracks: [{ kind: "mic" }], clipMic: false }).clipMic, false);
 });
 
+test("keeps the recording volumes between 0 and 200%", () => {
+  const volumes = (options) => {
+    const { clipMicVolume, clipDesktopVolume } = getRecordingOptions(options);
+    return [clipMicVolume, clipDesktopVolume];
+  };
+
+  assert.deepEqual(volumes({}), [100, 100]);
+  assert.deepEqual(volumes({ clipMicVolume: 0, clipDesktopVolume: 45 }), [0, 45]);
+  assert.deepEqual(volumes({ clipMicVolume: 900, clipDesktopVolume: -5 }), [200, 0]);
+  assert.deepEqual(volumes({ clipMicVolume: "loud", clipDesktopVolume: null }), [100, 100]);
+});
+
 test("uses the chosen mic while it's plugged in, even on another USB port", () => {
   const headset = { id: "a", name: "Microphone (Headset)" };
   const yeti = { id: "b", name: "Microphone (Yeti)" };
