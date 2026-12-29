@@ -278,11 +278,17 @@
 }
 .clip-editor-title-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   width: 92%;
   margin: 0 auto;
+}
+.clip-editor-title-row .video-title-actions {
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  max-width: 100%;
 }
 .clip-card.filler {
   visibility: hidden;

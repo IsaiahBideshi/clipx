@@ -34,6 +34,7 @@ import CenterFocusStrongIcon from "@mui/icons-material/CenterFocusStrong";
 import HistoryIcon from "@mui/icons-material/History";
 import MovieEditIcon from "@mui/icons-material/MovieEdit";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import VideoLibraryIcon from "@mui/icons-material/VideoLibrary";
 import fallBackThumb from "../assets/thumbnail.svg";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
 import { usePanelOpen } from "../lib/panelOpen.js";
@@ -78,6 +79,7 @@ export default function ClipEditor({
   baseFolder,
   triggerClipIndexRefresh,
   onViewLinked,
+  onGoToUpload,
   onRename,
   onOpenEditor,
   authSession,
@@ -92,6 +94,7 @@ export default function ClipEditor({
   const { volume, muted: isMuted, setVolume, setMuted: setIsMuted } = usePlayerPrefs();
 
   const [linkedClip, setLinkedClip] = useState(null);
+  const [uploadId, setUploadId] = useState(clip.uploadId);
   const isSavedClip = clip.collection === "saved";
 
   const [timelineOpen, toggleTimeline] = usePanelOpen("timeline");
@@ -201,6 +204,33 @@ export default function ClipEditor({
     });
   }, [isSavedClip, clip.path]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    function loadUploadId() {
+      window.clipx.getLocalClip(clip.path)
+        .then((localClip) => {
+          if (!cancelled) {
+            setUploadId(localClip?.uploadId);
+          }
+        })
+        .catch((error) => console.error("Failed to load the clip's upload:", error));
+    }
+
+    setUploadId(clip.uploadId);
+    loadUploadId();
+    const unsubscribe = window.clipx.onLocalClipIndexChanged((event) => {
+      if (event?.clip?.path === clip.path || event?.clip?.savedMetadata?.originalPath === clip.path) {
+        loadUploadId();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [clip.path]);
+
   return (
     <div className="clip-editor-container" {...backdropProps}>
       
@@ -247,6 +277,7 @@ export default function ClipEditor({
           <Typography
             variant="h5"
             sx={{
+              flex: "1 1 240px",
               minWidth: 0,
               textAlign: "left",
               fontWeight: "bold",
@@ -286,6 +317,17 @@ export default function ClipEditor({
                 }}
               >
                 {isSavedClip ? "View original" : "View saved"}
+              </Button>
+            )}
+            {uploadId && (
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<VideoLibraryIcon />}
+                sx={{ flexShrink: 0 }}
+                onClick={() => onGoToUpload(uploadId)}
+              >
+                Go to upload
               </Button>
             )}
             {isSavedClip && (
