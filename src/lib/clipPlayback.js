@@ -109,6 +109,7 @@ function getSource(clipPath, group, levels, { saved = false, added = false } = {
     multiScreen,
     homePath: (multiScreen && getHomeView(views, clipPath)?.path) || clipPath,
     files: multiScreen ? group.files.map((file) => file.path) : [clipPath],
+    voiceTrack: tracks.find((track) => track.kind === "mic")?.index ?? 1,
     mix: saved ? null : buildMix(tracks, levels, addedPath),
     levelTracks: tracks.map((track) => ({ ...track, index: getLevelKey(track.index, addedPath) })),
   };

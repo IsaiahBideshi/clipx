@@ -166,6 +166,24 @@
   text-transform: none;
 }
 
+.text-options-captions {
+  margin-bottom: 14px;
+  font-size: 0.85rem;
+}
+
+.text-options-captions .MuiButton-root {
+  text-transform: none;
+}
+
+.text-options-steps {
+  display: flex;
+  margin: 0 auto 0 6px;
+}
+
+.text-options-heading .MuiButton-root {
+  flex-shrink: 0;
+}
+
 .text-options-heading {
   display: flex;
   align-items: center;

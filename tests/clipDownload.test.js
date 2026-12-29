@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -42,6 +43,16 @@ test("fails without creating a file when the server refuses", async () => {
     res.end();
   }, (url) => assert.rejects(downloadFile(url, filePath), /Download failed \(403\)/));
   assert.deepEqual(filesNamed("refused.mp4"), []);
+});
+
+test("refuses a file that isn't the expected one", async () => {
+  const filePath = path.join(dir, "checked.zip");
+  const body = Buffer.from("expected");
+  const sha256 = createHash("sha256").update(body).digest("hex");
+  await withServer((_req, res) => res.end("something else"), (url) => assert.rejects(downloadFile(url, filePath, { sha256 }), /corrupted/));
+  assert.deepEqual(filesNamed("checked.zip"), []);
+  await withServer((_req, res) => res.end(body), (url) => downloadFile(url, filePath, { sha256 }));
+  assert.deepEqual(fs.readFileSync(filePath), body);
 });
 
 test("deletes the partial file when cancelled", async () => {

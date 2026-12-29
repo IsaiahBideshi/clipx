@@ -24,6 +24,7 @@ import TextLayer from "./TextLayer.jsx";
 import TextOptions from "./TextOptions.jsx";
 import VideoPlayer from "./VideoPlayer.jsx";
 import { createEdit, hasEdits, useEditHistory } from "../lib/clipEdit.js";
+import { getCaptionClips, getSpokenWords, toCaptions, useCaptions } from "../lib/captions.js";
 import { useClipDraft } from "../lib/clipDraft.js";
 import { getFileTitle, isVideoFile, readClip, useClipPlayback } from "../lib/clipPlayback.js";
 import { isTextEntryActive } from "../lib/hotkeys.js";
@@ -31,7 +32,7 @@ import { importImage } from "../lib/images.js";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
 import { addClips, changeSection, closeGap, deleteSection, getSectionEnd, locateTime, moveSection, resolveSections, setSectionSpeed, splitSection, trimSection } from "../lib/sections.js";
 import { importSound, isSoundFile } from "../lib/sounds.js";
-import { addText, changeParts, changeText, deletePart, getVisibleTexts } from "../lib/texts.js";
+import { addSubtitles, addText, changeParts, changeText, deletePart, getVisibleTexts } from "../lib/texts.js";
 import { clamp } from "../lib/timeline.js";
 import { toClipxUrl } from "../lib/trackMix.js";
 import "./advancededitor.css";
@@ -60,8 +61,14 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   const { group, mix } = main;
 
   const queryClient = useQueryClient();
+  const captions = useCaptions();
   const currentText = edit.texts[selectedText];
   const currentTab = currentText && ITEM_TABS[currentText.kind];
+  const subtitles = edit.texts
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => item.kind === "subtitle")
+    .sort((a, b) => a.item.at - b.item.at);
+  const subtitlePosition = subtitles.findIndex(({ index }) => index === selectedText);
   const inGap = selected === null && playback.inGap;
   const currentPart = playback.sections.find(({ index }) => index === selected) ?? (inGap ? null : playheadPart);
   const shownSource = playback.getSource(currentPart ?? playheadPart);
@@ -139,6 +146,44 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
     });
     showText(added);
     textInputRef.current?.select();
+  }
+
+  function startCaptions() {
+    const clips = getCaptionClips(playback.sections, (part) => playback.getSource(part).voiceTrack);
+    captions.start(clips, (results) => insertRef.current("captions", results));
+  }
+
+  function placeCaptions(clips) {
+    const { sections } = playback;
+    const words = getSpokenWords(clips, sections);
+    const texts = addSubtitles(edit.texts, toCaptions(words, getSectionEnd(sections[sections.length - 1])));
+    const count = texts.length - edit.texts.length;
+    if (!count) {
+      return words.length ? "Everything that's said already has a subtitle." : "Couldn't hear anyone talking in this clip.";
+    }
+
+    const first = edit.texts.length;
+    flushSync(() => change((current) => ({ ...current, texts })));
+    if (tab === "text" && !currentText) {
+      selectText(first, texts[first]);
+      showText(texts[first]);
+    }
+    return `Added ${count} ${count === 1 ? "subtitle" : "subtitles"}. Check the words: slang and accents are often misheard.`;
+  }
+
+  function stepSubtitle(direction) {
+    const next = subtitles[subtitlePosition + direction];
+    if (next) {
+      playerRef.current?.pause();
+      flushSync(() => selectText(next.index));
+      showText(next.item);
+      textInputRef.current?.focus();
+    }
+  }
+
+  function deleteSubtitles() {
+    change((current) => ({ ...current, texts: current.texts.filter((item) => item.kind !== "subtitle") }));
+    setSelectedText(null);
   }
 
   async function addFiles(files, at) {
@@ -261,7 +306,12 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   }
 
   useEffect(() => {
-    insertRef.current = (kind, items, at) => (kind === "clip" ? addMerged(items, at) : insert(kind, items, at));
+    insertRef.current = (kind, items, at) => {
+      if (kind === "captions") {
+        return placeCaptions(items);
+      }
+      return kind === "clip" ? addMerged(items, at) : insert(kind, items, at);
+    };
   });
 
   useEffect(() => updateDraft(() => edit), [edit]);
@@ -431,9 +481,16 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
             <TextOptions
               item={currentTab === "text" ? currentText : null}
               inputRef={textInputRef}
+              captions={captions}
+              canCaption={playback.timelineLoaded}
+              position={subtitlePosition}
+              count={subtitles.length}
               onAdd={insert}
+              onCaptions={startCaptions}
+              onStep={stepSubtitle}
               onChange={changeCurrentText}
               onDelete={deleteCurrent}
+              onDeleteAll={deleteSubtitles}
             />
           )}
           {tab === "images" && (

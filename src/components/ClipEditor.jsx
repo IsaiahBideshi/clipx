@@ -20,6 +20,7 @@ import { needsEncoding } from "../../electron/utils/clipSections.js";
 import Button from '@mui/material/Button';
 import { supabase, getSession } from "../lib/supabase.js";
 import { getClipTagsError, getClipShareUrl, deleteClip } from "../lib/clipsApi.js";
+import { getIpcErrorMessage } from "../lib/ipcErrors.js";
 import { Divider, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
 import ContentCutIcon from "@mui/icons-material/ContentCut";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
@@ -475,9 +476,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
     } catch (err) {
       if (cancelled) return;
       console.error("Failed to save clip:", err);
-      const message = String(err?.message || "")
-        .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, "")
-        .trim();
+      const message = getIpcErrorMessage(err);
       onSaveQueueEvent?.({ type: "failed", id: saveId, error: message || "Something went wrong saving this clip. Please try again." });
     }
   }
@@ -625,9 +624,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
     } catch (err) {
       if (cancelled) return;
       console.error("Failed to upload clip:", err);
-      const message = String(err?.message || "")
-        .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, "")
-        .trim();
+      const message = getIpcErrorMessage(err);
       onUploadQueueEvent?.({ type: "failed", id: uploadId, error: message || "Upload failed." });
     }
   }
