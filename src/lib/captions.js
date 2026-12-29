@@ -26,8 +26,8 @@ export function getSpokenWords(clips, parts) {
     const words = clips.find(({ path }) => path === part.sourcePath)?.words ?? [];
     const toTimeline = (time) => part.at + (clamp(time, part.start, part.end) - part.start) / part.speed;
     return words
-      .filter(({ start, end }) => (start + end) / 2 >= part.start && (start + end) / 2 < part.end)
-      .map(({ text, start, end }) => ({ text, at: toTimeline(start), end: toTimeline(end) }));
+      .filter(({ start }) => start >= part.start && start < part.end)
+      .map(({ text, start, end }) => ({ text, part: part.index, at: toTimeline(start), end: toTimeline(end) }));
   });
 }
 
@@ -37,7 +37,7 @@ function getPhrases(words) {
     const phrase = phrases[phrases.length - 1];
     const last = phrase?.[phrase.length - 1];
     const isSentenceEnd = last && /[.!?…]$/.test(last.text.trim()) && last.end - phrase[0].at >= MIN_CAPTION_SECONDS;
-    if (!last || isSentenceEnd || word.at - last.end >= PHRASE_GAP) {
+    if (!last || last.part !== word.part || isSentenceEnd || word.at - last.end >= PHRASE_GAP) {
       phrases.push([word]);
     } else {
       phrase.push(word);

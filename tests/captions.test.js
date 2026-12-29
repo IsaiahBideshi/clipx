@@ -77,11 +77,30 @@ test("muted parts aren't listened to, and each clip is listened to once", () => 
 test("words follow the parts they're in, with their speed", () => {
   const clips = [{ path: "a", words: [{ text: " one", start: 1, end: 1.4 }, { text: " cut", start: 5, end: 5.4 }, { text: " two", start: 9, end: 9.4 }] }];
   const parts = [
-    { sourcePath: "a", start: 0, end: 2, at: 0, speed: 1 },
-    { sourcePath: "a", start: 8, end: 10, at: 6, speed: 2 },
-    { sourcePath: "a", start: 8, end: 10, at: 9, speed: 1, muted: true },
+    { index: 0, sourcePath: "a", start: 0, end: 2, at: 0, speed: 1 },
+    { index: 1, sourcePath: "a", start: 8, end: 10, at: 6, speed: 2 },
+    { index: 2, sourcePath: "a", start: 8, end: 10, at: 9, speed: 1, muted: true },
   ];
   assert.deepEqual(getSpokenWords(clips, parts).map(({ text, at, end }) => [text, round(at), round(end)]), [[" one", 1, 1.4], [" two", 6.5, 6.7]]);
+});
+
+test("a word before the cut is kept when the pause after it is trimmed off", () => {
+  const clips = [{ path: "a", words: [{ text: " Go", start: 1, end: 1.8 }, { text: " left", start: 1.8, end: 2 }] }];
+  const words = getSpokenWords(clips, [{ index: 0, sourcePath: "a", start: 0, end: 1.3, at: 0, speed: 1 }]);
+  assert.deepEqual(words.map(({ text, end }) => [text, end]), [[" Go", 1.3]]);
+});
+
+test("a caption never runs over a cut into the next part", () => {
+  const clips = [
+    { path: "a", words: [{ text: " I", start: 1, end: 1.4 }, { text: " was", start: 1.4, end: 2.2 }] },
+    { path: "b", words: [{ text: " Hello", start: 0.1, end: 0.6 }] },
+  ];
+  const parts = [
+    { index: 1, sourcePath: "a", start: 0, end: 2, at: 0, speed: 1 },
+    { index: 0, sourcePath: "b", start: 0, end: 3, at: 2, speed: 1 },
+  ];
+  const captions = toCaptions(getSpokenWords(clips, parts), 5);
+  assert.deepEqual(captions.map(({ text, at, length }) => [text, round(at), round(length)]), [["I was", 1, 1.1], ["Hello", 2.1, 1]]);
 });
 
 test("captions break at pauses and sentences, and stay on long enough to read", () => {

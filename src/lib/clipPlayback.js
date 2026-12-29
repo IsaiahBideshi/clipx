@@ -78,7 +78,12 @@ function useClipGroups(clipPaths) {
             setGroups((current) => ({ ...current, [clipPath]: group }));
           }
         })
-        .catch((error) => console.error("Failed to load the clip's group:", error));
+        .catch((error) => {
+          console.error("Failed to load the clip's group:", error);
+          if (!cancelled) {
+            setGroups((current) => ({ [clipPath]: null, ...current }));
+          }
+        });
     }
 
     clipPaths.forEach(load);
@@ -274,7 +279,7 @@ export function useClipPlayback(playerRef, clip, { sections: editedSections, tex
     sections: sections.map((part) => ({ ...part, label: getLabel(part) })),
     fileSections,
     playerSections,
-    timelineLoaded: duration > 0 && usedPaths.every((filePath) => files[filePath]),
+    timelineLoaded: duration > 0 && clipPaths.every((clipPath) => clipPath in groups) && usedPaths.every((filePath) => files[filePath]),
     handlePartChange: (video, part) => follow(part.sourcePath, video, part.offset, part.muted),
     handleTimeUpdate: setCurrentTime,
     handleKeyDown,
