@@ -302,6 +302,12 @@ button.notification-main:focus-visible {
   font-size: 16px;
 }
 
+.notification-buttons {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
 .notification-copy {
   display: inline-flex;
   align-items: center;

@@ -324,10 +324,14 @@ function emitOriginalVisibility(savedRow) {
   });
 }
 
+export function getLocalClip(clipPath) {
+  const row = getRowByPath(clipPath);
+  return row && !row.missing ? rowToClip(row) : null;
+}
+
 export function getOriginalClip(clipPath) {
   const originalPath = getIndexedClipData(clipPath)?.originalPath;
-  const row = originalPath ? getRowByPath(originalPath) : null;
-  return row && !row.missing ? rowToClip(row) : null;
+  return originalPath ? getLocalClip(originalPath) : null;
 }
 
 export function getSavedClip(originalPath) {

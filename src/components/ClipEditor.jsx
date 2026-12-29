@@ -469,7 +469,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
       if (cancelled) return;
       const response = await window.clipx.saveClip({ id: saveId, clip, sections, vertical, layers, effects, sounds: getSavedSounds(texts, sections, levels), title, game, tags, mix });
       if (response?.status === 200) {
-        onSaveQueueEvent?.({ type: "success", id: saveId });
+        onSaveQueueEvent?.({ type: "success", id: saveId, savedPath: response.path });
         return response;
       }
       onSaveQueueEvent?.({ type: "failed", id: saveId, error: response?.error || "Something went wrong saving this clip. Please try again." });
@@ -615,6 +615,7 @@ export function UploadMenu({clip, group, mix, screen, screens, target, mixedScre
         onUploadQueueEvent?.({
           type: "success",
           id: uploadId,
+          clipId,
           shareUrl: visibility === "public" && clipId ? getClipShareUrl(clipId) : null,
         });
         return;

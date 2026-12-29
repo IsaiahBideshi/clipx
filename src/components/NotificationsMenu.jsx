@@ -9,6 +9,8 @@ import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import FolderOpenIcon from "@mui/icons-material/FolderOpen";
 import PauseIcon from "@mui/icons-material/Pause";
+import BookmarkIcon from "@mui/icons-material/Bookmark";
+import VideoLibraryIcon from "@mui/icons-material/VideoLibrary";
 import { copyText } from "../lib/clipboard.js";
 import { getAccountInitials } from "../lib/accountApi.js";
 import { useNotifications } from "../lib/notifications.js";
@@ -91,6 +93,11 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
     if (notification.type !== "friend_request") {
       dismiss(notification);
     }
+  }
+
+  function handleView(link) {
+    handleClose();
+    navigate(link);
   }
 
   function handleOpenProblem(item) {
@@ -230,6 +237,38 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
             )}
             {isRunning(item) && item.progress == null && <span className="notification-progress" />}
             {!isRunning(item) && detail}
+            {!isRunning(item) && item.status !== "failed" && (
+              <span className="notification-buttons">
+                {item.status === "downloaded" && (
+                  <button type="button" className="notification-copy" onClick={() => window.clipx?.openInExplorer?.(item.path)}>
+                    <FolderOpenIcon />
+                    Show in folder
+                  </button>
+                )}
+                {item.savedPath && (
+                  <button type="button" className="notification-copy" onClick={() => handleView(`/?saved=${encodeURIComponent(item.savedPath)}`)}>
+                    <BookmarkIcon />
+                    View in Saved
+                  </button>
+                )}
+                {item.clipId && (
+                  <button type="button" className="notification-copy" onClick={() => handleView(`/library?clip=${item.clipId}`)}>
+                    <VideoLibraryIcon />
+                    View in Library
+                  </button>
+                )}
+                {item.shareUrl && (
+                  <button
+                    type="button"
+                    className={`notification-copy ${copiedId === item.key ? "copied" : ""}`}
+                    onClick={() => handleCopyLink(item)}
+                  >
+                    {copiedId === item.key ? <CheckIcon /> : <ContentCopyIcon />}
+                    {copiedId === item.key ? "Copied" : "Copy link"}
+                  </button>
+                )}
+              </span>
+            )}
           </span>
         </div>
         {isRunning(item) && item.cancel && (
@@ -274,22 +313,6 @@ export default function NotificationsMenu({ session, localItems, setLocalItems }
         )}
         {!isRunning(item) && (
           <div className="notification-actions">
-            {item.status === "downloaded" && (
-              <button type="button" className="notification-copy" onClick={() => window.clipx?.openInExplorer?.(item.path)}>
-                <FolderOpenIcon />
-                Show in folder
-              </button>
-            )}
-            {item.status === "uploaded" && item.shareUrl && (
-              <button
-                type="button"
-                className={`notification-copy ${copiedId === item.key ? "copied" : ""}`}
-                onClick={() => handleCopyLink(item)}
-              >
-                {copiedId === item.key ? <CheckIcon /> : <ContentCopyIcon />}
-                {copiedId === item.key ? "Copied" : "Copy link"}
-              </button>
-            )}
             {renderDismiss(() => dismissLocal(item.key))}
           </div>
         )}
