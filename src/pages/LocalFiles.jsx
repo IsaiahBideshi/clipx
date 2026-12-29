@@ -802,6 +802,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
           onClear={clearFilters}
           footer={!showSavedFiles && (
             <FormControlLabel
+              className="search-group-sessions"
               control={
                 <Checkbox
                   checked={options?.groupClipsBySession !== false}
