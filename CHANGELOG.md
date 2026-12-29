@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.4.0
+
+- New: The clip editor has a new timeline with times and zoom. Press , and . to move one frame at a time.
+- New: Click Open Editor on a clip for a full video editor. Cut parts out of the middle, move them around, change their speed or mute them. Quick trims still save as fast as before.
+    - Add text, subtitles, images and GIFs.
+    - Auto captions write the subtitles for you, and you can fix any word.
+    - Add sound effects and music, each with its own volume.
+    - Zoom in, blur or pixelate, or add shake, flash or black and white effects.
+    - Merge several clips into one video.
+    - Make vertical 9:16 videos, and switch screens partway through a clip.
+    - Your edits are saved as you go, so you can close a clip and finish it later.
+- New: Record your screen for as long as you want with the Start Recording button, and pause whenever you like.
+- New: Every app that makes sound gets its own audio track, with nothing to set up.
+- New: Pick your microphone and set the microphone and desktop audio volume on the Recording page.
+- New: Exclude apps that ClipX wrongly detects as games.
+- New: Clips in the Library have views, reactions and comments.
+    - Pin a comment to a moment in the clip, or type @ to mention a friend.
+    - Choose who can comment on each of your clips.
+    - Sort the Library by views, reactions or comments.
+- New: Show only your private clips in the Library.
+- New: Download public clips and your own clips from the Library, or public clips from their share page.
+- New: Local Files has filters and sorting, and marks the clips you've uploaded.
+- New: Right-click a Library clip or use its menu button for all its options.
+- New: Go to upload, View original and Open in Editor shortcuts for clips in Local Files.
+- New: Upload and save notifications have a button to open the clip.
+- New: Settings shows how much space your clips take up.
+- Fix: Sound from some apps, like WhatsApp, no longer goes missing from a clip's audio tracks.
+- Fix: Clipping starts again by itself if the recorder crashes.
+- Fix: Recording no longer fails to start on some PCs.
+- Fix: Clicking outside an open saved clip closes it.
+
 ## v1.3.4
 
 - New: Run as administrator option in Settings, so the clip hotkey works in games that run as administrator.
