@@ -30,6 +30,7 @@ import TrackIcon from "../components/TrackIcon.jsx";
 import {
   MAX_BITRATE_MBPS,
   MAX_CLIP_SECONDS,
+  MAX_RECORD_VOLUME,
   MIN_BITRATE_MBPS,
   MIN_CLIP_SECONDS,
   QUALITY_FPS,
@@ -306,6 +307,29 @@ function BitrateField({ value, onCommit }) {
       onCommit={onCommit}
       sx={{ width: 190 }}
     />
+  );
+}
+
+function VolumeRow({ label, value, disabled = false, onCommit }) {
+  const [volume, setVolume] = useState(value);
+
+  return (
+    <div className="quality-row">
+      <span>{label}</span>
+      <Slider
+        className="volume-slider"
+        size="small"
+        aria-label={label}
+        disabled={disabled}
+        min={0}
+        max={MAX_RECORD_VOLUME}
+        step={5}
+        value={volume}
+        onChange={(_event, nextVolume) => setVolume(nextVolume)}
+        onChangeCommitted={(_event, nextVolume) => onCommit(nextVolume)}
+      />
+      <span className="volume-value">{volume}%</span>
+    </div>
   );
 }
 
@@ -658,6 +682,17 @@ export default function Recording() {
               </Select>
             </FormControl>
           </div>
+          <VolumeRow
+            label="Microphone volume"
+            value={recording.clipMicVolume}
+            disabled={!recording.clipMic}
+            onCommit={(volume) => updateOption("clipMicVolume", volume)}
+          />
+          <VolumeRow
+            label="Desktop audio volume"
+            value={recording.clipDesktopVolume}
+            onCommit={(volume) => updateOption("clipDesktopVolume", volume)}
+          />
           <div className="recording-row">
             <FormControlLabel
               control={<Checkbox checked={recording.clipAppTracks} onChange={(event) => updateOption("clipAppTracks", event.target.checked)} />}

@@ -46,7 +46,7 @@ function runFfmpeg(args, { allowFailure = false, input = null } = {}) {
 
 const ENCODE_ARGS = ["-c:a", "aac", "-aac_coder", "fast", "-b:a", "160k"];
 
-async function encodeChunkedTrack(files, startFrame, frames, outputPath) {
+async function encodeChunkedTrack(files, startFrame, frames, volume, outputPath) {
   let audible = false;
   async function* blocks() {
     for await (const block of readChunkedTrack(files, startFrame, frames)) {
@@ -54,7 +54,7 @@ async function encodeChunkedTrack(files, startFrame, frames, outputPath) {
       yield Buffer.from(block.buffer, block.byteOffset, block.byteLength);
     }
   }
-  await runFfmpeg(["-loglevel", "error", "-y", "-f", "s16le", "-ar", String(APP_SAMPLE_RATE), "-ac", String(APP_CHANNELS), "-i", "pipe:0", ...ENCODE_ARGS, outputPath], { input: blocks() });
+  await runFfmpeg(["-loglevel", "error", "-y", "-f", "s16le", "-ar", String(APP_SAMPLE_RATE), "-ac", String(APP_CHANNELS), "-i", "pipe:0", "-af", `volume=${volume}`, ...ENCODE_ARGS, outputPath], { input: blocks() });
   return audible;
 }
 
@@ -103,13 +103,13 @@ async function findClipStart(clipPath, mixPath, mixStartFrame, clipEndFrame, dur
   return mixStartFrame - match.offset * ratio;
 }
 
-export async function buildAppTracks({ clipPath, dumpDir, clipEndFrame, apps, game, firstIndex, outputPath }) {
+export async function buildAppTracks({ clipPath, dumpDir, clipEndFrame, apps, game, firstIndex, volume, outputPath }) {
   const index = JSON.parse(await fs.promises.readFile(path.join(dumpDir, "index.json"), "utf8"));
   const chunked = !index.captures;
   const entries = chunked
     ? (await fs.promises.readdir(dumpDir)).filter((file) => file.endsWith(".chunks")).map((file) => ({ pid: Number.parseInt(file, 10), file }))
     : index.captures;
-  if (!entries.length) {
+  if (!entries.length || !volume) {
     return [];
   }
 
@@ -133,6 +133,7 @@ export async function buildAppTracks({ clipPath, dumpDir, clipEndFrame, apps, ga
       group.captures.map((capture) => path.join(dumpDir, capture.file)),
       clipStartFrame,
       clipFrames,
+      volume,
       path.join(dumpDir, `track-${i}.m4a`),
     )));
     groups.forEach((group, i) => {
@@ -154,7 +155,7 @@ export async function buildAppTracks({ clipPath, dumpDir, clipEndFrame, apps, ga
         tracks.push({ index: firstIndex + tracks.length, name: group.name, kind: group.kind, exe: group.exe, file });
       }
     }
-    await Promise.all(tracks.map((track) => runFfmpeg(["-loglevel", "error", "-y", "-i", `${track.file}.wav`, ...ENCODE_ARGS, `${track.file}.m4a`])));
+    await Promise.all(tracks.map((track) => runFfmpeg(["-loglevel", "error", "-y", "-i", `${track.file}.wav`, "-af", `volume=${volume}`, ...ENCODE_ARGS, `${track.file}.m4a`])));
   }
   if (!tracks.length) {
     return [];

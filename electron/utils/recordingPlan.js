@@ -7,6 +7,7 @@ export const MIN_CLIP_SECONDS = 5;
 export const MAX_CLIP_SECONDS = 600;
 export const MIN_BITRATE_MBPS = 1;
 export const MAX_BITRATE_MBPS = 100;
+export const MAX_RECORD_VOLUME = 200;
 export const DEFAULT_RECORDING_OPTIONS = {
   clipHotkey: "Alt+F8",
   clipSeconds: 30,
@@ -22,6 +23,8 @@ export const DEFAULT_RECORDING_OPTIONS = {
   clipSecondaryBitrate: 6,
   clipMic: false,
   clipMicDevice: null,
+  clipMicVolume: 100,
+  clipDesktopVolume: 100,
   clipAppTracks: true,
   clipDetectGame: true,
   clipToastEnabled: true,
@@ -46,6 +49,8 @@ export function getRecordingOptions(options) {
   merged.clipSeconds = clampClipSeconds(merged.clipSeconds);
   merged.clipPrimaryBitrate = clampBitrate(merged.clipPrimaryBitrate, DEFAULT_RECORDING_OPTIONS.clipPrimaryBitrate);
   merged.clipSecondaryBitrate = clampBitrate(merged.clipSecondaryBitrate, DEFAULT_RECORDING_OPTIONS.clipSecondaryBitrate);
+  merged.clipMicVolume = clampWholeNumber(merged.clipMicVolume, 0, MAX_RECORD_VOLUME, DEFAULT_RECORDING_OPTIONS.clipMicVolume);
+  merged.clipDesktopVolume = clampWholeNumber(merged.clipDesktopVolume, 0, MAX_RECORD_VOLUME, DEFAULT_RECORDING_OPTIONS.clipDesktopVolume);
   return merged;
 }
 
