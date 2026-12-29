@@ -77,6 +77,17 @@ export function addText(texts, kind, time, start, end, more = {}) {
   return [...texts, { ...same[0], text: NEW_TEXTS[kind].text, at, length: Math.min(length, ...room) }];
 }
 
+export function addSubtitles(texts, subtitles) {
+  const others = texts.filter((item) => item.kind === "subtitle");
+  const style = others[0] ?? { kind: "subtitle", ...NEW_TEXTS.subtitle };
+  const added = subtitles.flatMap((item) => {
+    const at = Math.max(item.at, ...others.filter((other) => other.at <= item.at).map(getTextEnd));
+    const end = Math.min(getTextEnd(item), ...others.filter((other) => other.at > item.at).map((other) => other.at));
+    return end - at > item.length / 2 ? [{ ...style, text: item.text, at, length: end - at }] : [];
+  });
+  return [...texts, ...added];
+}
+
 export function changeText(texts, index, patch) {
   const { text: _text, at: _at, length: _length, ...style } = patch;
   const { kind } = texts[index];

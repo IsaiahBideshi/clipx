@@ -28,6 +28,7 @@ If something goes wrong, click **Export logs** in Settings and attach the zip it
 - Slow down, speed up or mute any part.
 - Make a vertical 9:16 version and pick what stays in the picture.
 - Put text and subtitles on the video, with your choice of font, size, color and place.
+- Turn what you say into subtitles with Auto captions, then fix any words it misheard. It runs on your PC, after a 200 MB download the first time.
 - Add images and GIFs, from your own files or by searching KLIPY.
 - Zoom in, blur or pixelate part of the picture, and add shakes, flashes and black and white.
 - Add sound effects and music, with their own volume and fades, and keep them in My sounds for other clips.
@@ -82,6 +83,7 @@ Without a `.env`, the app talks to the live API at `clipx.bideshi.tech`. To use 
 | Desktop app | Electron, React, Vite, MUI |
 | Recording | OBS Studio (portable, driven over obs-websocket) |
 | Video editing | FFmpeg |
+| Auto captions | whisper.cpp (downloaded on first use) |
 | Accounts and database | Supabase |
 | Clip storage | Azure Blob Storage |
 | API and website | Vercel |

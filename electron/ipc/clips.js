@@ -3,6 +3,8 @@ import { app, BrowserWindow, dialog, ipcMain } from "electron";
 
 import { renameClip, saveClip, uploadClip, deleteClip, deleteClipGroup, keepClipScreen, deleteClipBlob, extractClipTracks, getCachedClipTracks, ClipServiceError } from "../services/clipService.js";
 
+import { areCaptionsInstalled, createCaptions } from "../services/captionService.js";
+
 import { createPauseGate, downloadFile } from "../utils/clipDownload.js";
 
 const renderControllers = new Map();
@@ -48,6 +50,16 @@ export function registerClipIpcHandlers() {
   });
 
   ipcMain.handle("cancel-upload", (_event, id) => {
+    renderControllers.get(id)?.abort();
+  });
+
+  ipcMain.handle("captions-installed", () => areCaptionsInstalled());
+
+  ipcMain.handle("create-captions", (event, options) => {
+    return runRender(event, options?.id, "create-captions:progress", (onProgress, signal) => createCaptions(options, onProgress, signal));
+  });
+
+  ipcMain.handle("cancel-captions", (_event, id) => {
     renderControllers.get(id)?.abort();
   });
 

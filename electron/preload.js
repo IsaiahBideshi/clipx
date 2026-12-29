@@ -88,6 +88,25 @@ contextBridge.exposeInMainWorld("clipx", {
     ipcRenderer.on("upload-clip:progress", listener);
     return () => ipcRenderer.removeListener("upload-clip:progress", listener);
   },
+  areCaptionsInstalled: () => ipcRenderer.invoke("captions-installed"),
+  createCaptions: (options) => ipcRenderer.invoke("create-captions", options),
+  cancelCaptions: (id) => ipcRenderer.invoke("cancel-captions", id),
+  onCaptionsProgress: (callback) => {
+    if (typeof callback !== "function") {
+      return () => {};
+    }
+
+    const listener = (_event, payload) => {
+      try {
+        callback(payload);
+      } catch (error) {
+        console.error("ClipX: Captions progress callback failed:", error);
+      }
+    };
+
+    ipcRenderer.on("create-captions:progress", listener);
+    return () => ipcRenderer.removeListener("create-captions:progress", listener);
+  },
   pickDownloadPath: (options) => ipcRenderer.invoke("pick-download-path", options),
   downloadClip: (options) => ipcRenderer.invoke("download-clip", options),
   pauseDownload: (id) => ipcRenderer.invoke("pause-download", id),
