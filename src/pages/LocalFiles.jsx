@@ -190,6 +190,22 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
       .catch((error) => console.error("Failed to open the saved clip:", error));
   }, [searchParams]);
 
+  async function openContextMenu(clip, position) {
+    let original = null;
+    if (clip.collection === "saved") {
+      try {
+        original = await window.clipx.getOriginalClip(clip.path);
+      } catch (error) {
+        console.error("Failed to load the original clip:", error);
+      }
+    }
+    setContextMenu({ clip, position, original });
+  }
+
+  function goToUpload(uploadId) {
+    navigate(`/library?clip=${uploadId}`);
+  }
+
   function clearFilters() {
     setNameInput("");
     setName("");
@@ -935,6 +951,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
           onPrevClip={() => moveSelectedClip(-1)}
           triggerClipIndexRefresh={() => refreshFiles()}
           onViewLinked={(linked) => setClip(clip.collection === "saved" ? { ...linked, savedPath: clip.path } : linked)}
+          onGoToUpload={goToUpload}
           onRename={openRenameModal}
           onOpenEditor={() => setEditorOpen(true)}
           uploading={uploadingPaths.includes(clip.path)}
@@ -953,7 +970,7 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
           onLoadMore={loadNextPage}
           scrollElement={scrollElement}
           groupBySession={options?.groupClipsBySession !== false && DATE_SORTS.includes(sort)}
-          onContextMenuAction={(clip, position) => setContextMenu({ clip, position })}
+          onContextMenuAction={openContextMenu}
         />
       )}
 
@@ -1042,13 +1059,18 @@ export default function LocalFiles({ onSaveQueueEvent, onUploadQueueEvent, uploa
           onClose={() => setContextMenu(null)}
           disabled={uploadingPaths.includes(contextMenu.clip.path) || savingPaths.includes(contextMenu.clip.path)}
           onOpen={() => setClip(contextMenu.clip)}
+          onOpenEditor={contextMenu.clip.collection === "saved" ? undefined : () => {
+            setClip(contextMenu.clip);
+            setEditorOpen(true);
+          }}
           onOpenInExplorer={async () => {
             const response = await window.clipx?.openInExplorer?.(contextMenu.clip.path);
             if (!response) {
               setError("Failed to open in Explorer. Please check if the file exists and try again.");
             }
           }}
-          onGoToUpload={contextMenu.clip.uploadId ? () => navigate(`/library?clip=${contextMenu.clip.uploadId}`) : undefined}
+          onViewOriginal={contextMenu.original ? () => setClip({ ...contextMenu.original, savedPath: contextMenu.clip.path }) : undefined}
+          onGoToUpload={contextMenu.clip.uploadId ? () => goToUpload(contextMenu.clip.uploadId) : undefined}
           onRename={() => openRenameModal(contextMenu.clip)}
           onDelete={() => openDeleteModal(contextMenu.clip)}
         />

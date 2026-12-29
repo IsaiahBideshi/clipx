@@ -34,6 +34,7 @@ import CenterFocusStrongIcon from "@mui/icons-material/CenterFocusStrong";
 import HistoryIcon from "@mui/icons-material/History";
 import MovieEditIcon from "@mui/icons-material/MovieEdit";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import VideoLibraryIcon from "@mui/icons-material/VideoLibrary";
 import fallBackThumb from "../assets/thumbnail.svg";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
 import { useBackdropClose } from "../lib/modalClose.js";
@@ -77,6 +78,7 @@ export default function ClipEditor({
   baseFolder,
   triggerClipIndexRefresh,
   onViewLinked,
+  onGoToUpload,
   onRename,
   onOpenEditor,
   authSession,
@@ -91,6 +93,7 @@ export default function ClipEditor({
   const { volume, muted: isMuted, setVolume, setMuted: setIsMuted } = usePlayerPrefs();
 
   const [linkedClip, setLinkedClip] = useState(null);
+  const [uploadId, setUploadId] = useState(clip.uploadId);
   const isSavedClip = clip.collection === "saved";
 
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -200,6 +203,22 @@ export default function ClipEditor({
     });
   }, [isSavedClip, clip.path]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setUploadId(clip.uploadId);
+    window.clipx.getLocalClip(clip.path)
+      .then((localClip) => {
+        if (!cancelled) {
+          setUploadId(localClip?.uploadId);
+        }
+      })
+      .catch((error) => console.error("Failed to load the clip's upload:", error));
+
+    return () => {
+      cancelled = true;
+    };
+  }, [clip.path, uploading]);
+
   return (
     <div className="clip-editor-container" {...backdropProps}>
       
@@ -285,6 +304,17 @@ export default function ClipEditor({
                 }}
               >
                 {isSavedClip ? "View original" : "View saved"}
+              </Button>
+            )}
+            {uploadId && (
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<VideoLibraryIcon />}
+                sx={{ flexShrink: 0 }}
+                onClick={() => onGoToUpload(uploadId)}
+              >
+                Go to upload
               </Button>
             )}
             {isSavedClip && (

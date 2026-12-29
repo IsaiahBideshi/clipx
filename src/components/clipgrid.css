@@ -284,6 +284,9 @@
   width: 92%;
   margin: 0 auto;
 }
+.clip-editor-title-row .video-title-actions {
+  flex-shrink: 0;
+}
 .clip-card.filler {
   visibility: hidden;
   padding: 0;
