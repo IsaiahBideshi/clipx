@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, IconButton, Tab, Tabs, Tooltip } from "@mui/material";
+import AddIcon from "@mui/icons-material/Add";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import ContentCutIcon from "@mui/icons-material/ContentCut";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
@@ -12,6 +13,7 @@ import UndoIcon from "@mui/icons-material/Undo";
 import AudioMixer from "./AudioMixer.jsx";
 import { getEditableClipName, UploadMenu } from "./ClipEditor.jsx";
 import ClipInfo from "./ClipInfo.jsx";
+import ClipPicker from "./ClipPicker.jsx";
 import EditorTimeline from "./EditorTimeline.jsx";
 import EffectOptions from "./EffectOptions.jsx";
 import ImageOptions from "./ImageOptions.jsx";
@@ -23,11 +25,11 @@ import TextOptions from "./TextOptions.jsx";
 import VideoPlayer from "./VideoPlayer.jsx";
 import { createEdit, hasEdits, useEditHistory } from "../lib/clipEdit.js";
 import { useClipDraft } from "../lib/clipDraft.js";
-import { useClipPlayback } from "../lib/clipPlayback.js";
+import { getFileTitle, isVideoFile, readClip, useClipPlayback } from "../lib/clipPlayback.js";
 import { isTextEntryActive } from "../lib/hotkeys.js";
 import { importImage } from "../lib/images.js";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
-import { changeSection, closeGap, deleteSection, getSectionEnd, locateTime, moveSection, resolveSections, setSectionSpeed, splitSection, trimSection } from "../lib/sections.js";
+import { addClips, changeSection, closeGap, deleteSection, getSectionEnd, locateTime, moveSection, resolveSections, setSectionSpeed, splitSection, trimSection } from "../lib/sections.js";
 import { importSound, isSoundFile } from "../lib/sounds.js";
 import { addText, changeParts, changeText, deletePart, getVisibleTexts } from "../lib/texts.js";
 import { clamp } from "../lib/timeline.js";
@@ -35,7 +37,7 @@ import { toClipxUrl } from "../lib/trackMix.js";
 import "./advancededitor.css";
 
 const END_GAP = 0.01;
-const ITEM_TABS = { text: "text", subtitle: "text", image: "images", effect: "effects", sound: "audio" };
+const ITEM_TABS = { text: "text", subtitle: "text", image: "images", effect: "effects", sound: "audio", clip: "edit" };
 const ITEM_NAMES = { text: "text", subtitle: "text", image: "image", effect: "effect", sound: "sound" };
 const EDIT_TABS = ["edit", "audio", "publish"];
 const DRAFT_STATUS_LABELS = { saved: "Draft saved", failed: "Couldn't save the draft" };
@@ -46,19 +48,24 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   const [selected, setSelected] = useState(null);
   const [selectedText, setSelectedText] = useState(null);
   const [fileError, setFileError] = useState(null);
+  const [picking, setPicking] = useState(false);
+  const [dropping, setDropping] = useState(false);
   const textInputRef = useRef(null);
   const insertRef = useRef(null);
   const { volume, muted, setVolume, setMuted } = usePlayerPrefs();
   const { details, ...savedEdit } = draft;
   const { history, edit, change, undo, redo } = useEditHistory(savedEdit);
   const playback = useClipPlayback(playerRef, clip, { sections: edit.sections, texts: edit.texts, levels: edit.levels, vertical: edit.vertical, volume, muted });
-  const { group, mix, levelTracks, views, multiScreen, homePath, playheadPart, frontView, screen, currentTime, duration, seek } = playback;
+  const { main, playheadPart, targetView, screen, currentTime, duration, seek } = playback;
+  const { group, mix } = main;
 
   const queryClient = useQueryClient();
   const currentText = edit.texts[selectedText];
   const currentTab = currentText && ITEM_TABS[currentText.kind];
   const inGap = selected === null && playback.inGap;
   const currentPart = playback.sections.find(({ index }) => index === selected) ?? (inGap ? null : playheadPart);
+  const shownSource = playback.getSource(currentPart ?? playheadPart);
+  const levelTracks = [...shownSource.levelTracks, ...playback.soundTracks];
   let deleteTitle = "Split the clip to delete a part";
   if (currentText) {
     deleteTitle = `Delete the selected ${ITEM_NAMES[currentText.kind]} (Delete)`;
@@ -135,14 +142,18 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   }
 
   async function addFiles(files, at) {
+    setDropping(false);
     if (!files.length) {
       return;
     }
 
+    setPicking(false);
     setFileError(null);
     const sounds = files.filter(isSoundFile);
-    await importFiles("image", files.filter((file) => !sounds.includes(file)), importImage, at);
+    const clips = files.filter((file) => isVideoFile(file) && !sounds.includes(file));
+    await importFiles("image", files.filter((file) => !sounds.includes(file) && !clips.includes(file)), importImage, at);
     await importFiles("sound", sounds, importSound, at);
+    await importFiles("clip", clips, (file) => readClip(window.clipx.getFilePath(file)), at);
   }
 
   async function importFiles(kind, files, importFile, at) {
@@ -171,12 +182,17 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   }
 
   function applyKeepingPicture(next, apply) {
-    const { position, gap, source } = locateTime(playback.sections, playback.getTime() ?? currentTime);
+    const time = playback.getTime() ?? currentTime;
+    const { position, gap, source } = locateTime(playback.sections, time);
     const { index } = playback.sections[position];
-    const part = resolveSections(next, duration).find((item) => item.index === index && item.start <= source && item.end >= source);
+    const parts = resolveSections(next, duration);
+    const part = parts.find((item) => item.index === index && item.start <= source && item.end >= source);
+    const end = getSectionEnd(parts[parts.length - 1]) - END_GAP;
     flushSync(apply);
     if (part && !gap) {
       seek(part.at + (source - part.start) / part.speed);
+    } else if (time > end) {
+      seek(end);
     }
   }
 
@@ -189,6 +205,19 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
     const time = playback.getTime() ?? currentTime;
     selectPart(null);
     change((current) => ({ ...current, sections: splitSection(current.sections, time, duration) }));
+  }
+
+  function addMerged(files, at) {
+    const added = files.map((file) => ({ ...file, path: file.path === clip.path ? null : file.path }));
+    const next = addClips(edit.sections, added, duration, at);
+    const first = edit.sections.length;
+    setPicking(false);
+    playerRef.current?.pause();
+    flushSync(() => {
+      changeSections(next);
+      selectPart(first);
+    });
+    seek(next[first].moved);
   }
 
   function deleteCurrent() {
@@ -232,7 +261,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   }
 
   useEffect(() => {
-    insertRef.current = insert;
+    insertRef.current = (kind, items, at) => (kind === "clip" ? addMerged(items, at) : insert(kind, items, at));
   });
 
   useEffect(() => updateDraft(() => edit), [edit]);
@@ -279,7 +308,15 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
   return (
     <div
       className="advanced-editor"
-      onDragOver={(e) => e.preventDefault()}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDropping(e.dataTransfer.types.includes("Files"));
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) {
+          setDropping(false);
+        }
+      }}
       onDrop={(e) => {
         e.preventDefault();
         addFiles([...e.dataTransfer.files]);
@@ -320,13 +357,14 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
       <div className="advanced-editor-main">
         <div className="advanced-editor-stage">
           <ScreenStage
-            views={views}
+            views={shownSource.views}
+            multi={playback.hasScreens}
             frontPath={(currentPart ?? playheadPart).path}
             playerRef={playerRef}
             ratio={playback.videoRatio}
             vertical={edit.vertical}
             disabled={!currentPart}
-            onSelect={(path) => changePart({ screen: path === homePath ? null : path })}
+            onSelect={(path) => changePart({ screen: path === shownSource.homePath ? null : path })}
           >
             <VideoPlayer
               ref={playerRef}
@@ -362,7 +400,14 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
         </div>
 
         <aside className="advanced-editor-panel">
-          <Tabs value={tab} onChange={(_event, value) => setTab(value)} variant="fullWidth">
+          <Tabs
+            value={tab}
+            onChange={(_event, value) => {
+              setTab(value);
+              setFileError(null);
+            }}
+            variant="fullWidth"
+          >
             <Tab label="Edit" value="edit" />
             <Tab label="Text" value="text" />
             <Tab label="Images" value="images" />
@@ -370,6 +415,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
             <Tab label="Audio" value="audio" />
             <Tab label="Publish" value="publish" />
           </Tabs>
+          {tab === "edit" && fileError?.tab === "edit" && <p className="part-options-error" role="alert">{fileError.message}</p>}
           {tab === "edit" && (
             <PartOptions
               part={currentPart}
@@ -420,12 +466,12 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
             >
               {levelTracks.length > 0 && (
                 <>
-                  <h5>Volumes</h5>
+                  <h5 className="volumes-heading">{playback.merged ? `Volumes for ${getFileTitle(shownSource.path)}` : "Volumes"}</h5>
                   <AudioMixer
                     alwaysOpen
                     tracks={levelTracks}
                     levels={edit.levels}
-                    game={group?.manifest?.game}
+                    game={shownSource.group?.manifest?.game}
                     onChange={(update) => change((current) => ({ ...current, levels: typeof update === "function" ? update(current.levels) : update }))}
                   />
                 </>
@@ -438,7 +484,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
               group={group}
               mix={mix}
               screen={screen}
-              target={multiScreen ? frontView : null}
+              target={main.multiScreen ? targetView : null}
               mixedScreens={playback.mixedScreens}
               vertical={edit.vertical}
               texts={edit.texts}
@@ -479,6 +525,7 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
         onTextChange={updateText}
         onDropFiles={addFiles}
       >
+        <Button size="small" startIcon={<AddIcon />} sx={{ textTransform: "none" }} onClick={() => setPicking(true)}>Add clip</Button>
         <Tooltip title="Split at the playhead (S)">
           <span>
             <IconButton size="small" aria-label="Split" disabled={splitSection(edit.sections, currentTime, duration) === edit.sections} onClick={split}>
@@ -494,6 +541,9 @@ function Editor({ clip, draft, status, updateDraft, updateDetails, onClose, onSa
           </span>
         </Tooltip>
       </EditorTimeline>
+
+      {dropping && <div className="advanced-editor-drop"><span>Drop clips, sounds or pictures to add them</span></div>}
+      {picking && <ClipPicker added={playback.sections.map((part) => part.sourcePath)} onAdd={addMerged} onClose={() => setPicking(false)} />}
     </div>
   );
 }

@@ -170,7 +170,6 @@ function createTrackMixer() {
       pending = tracks.map(createStem);
       sync();
     },
-    clearStems,
     close() {
       closed = true;
       stopSync();
@@ -180,59 +179,62 @@ function createTrackMixer() {
   };
 }
 
-export function useTrackMix(clipPath, { mix, external = false }, volume, muted) {
-  const mixerRef = useRef(null);
-  const followedRef = useRef(null);
-  const stemsRef = useRef(null);
+function loadStems(player, clipPath) {
+  const { mixer } = player;
+  player.loaded = true;
+  window.clipx.getCachedClipTracks(clipPath)
+    .then((tracks) => {
+      if (tracks || player.closed) {
+        return tracks;
+      }
+      mixer.setFallback(clipPath);
+      return window.clipx.extractClipTracks(clipPath);
+    })
+    .then((tracks) => !player.closed && mixer.setStems(tracks))
+    .catch((error) => {
+      console.error("Failed to load the clip's audio tracks:", error);
+      player.loaded = false;
+    });
+}
 
-  useEffect(() => () => mixerRef.current?.close(), []);
+export function useTrackMix(clips, volume, muted) {
+  const playersRef = useRef(new Map());
+
+  function closePlayers(isUsed) {
+    playersRef.current.forEach((player, clipPath) => {
+      if (!isUsed(clipPath)) {
+        player.closed = true;
+        player.mixer?.close();
+        playersRef.current.delete(clipPath);
+      }
+    });
+  }
+
+  useEffect(() => () => closePlayers(() => false), []);
 
   useEffect(() => {
-    if (!mixerRef.current && (mix || external)) {
-      mixerRef.current = createTrackMixer();
-      if (followedRef.current) {
-        mixerRef.current.follow(...followedRef.current);
+    const players = playersRef.current;
+    closePlayers((clipPath) => clips.some(({ path }) => path === clipPath));
+    for (const { path, mix, external } of clips) {
+      const player = players.get(path) ?? {};
+      players.set(path, player);
+      if (!player.mixer && (mix || external)) {
+        player.mixer = createTrackMixer();
+        if (player.followed) {
+          player.mixer.follow(...player.followed);
+        }
+      }
+      player.mixer?.setSettings({ mix, external, volume, muted });
+      if ((mix || external) && !player.loaded) {
+        loadStems(player, path);
       }
     }
+  }, [JSON.stringify(clips), volume, muted]);
 
-    const mixer = mixerRef.current;
-    if (!mixer) {
-      return;
-    }
-
-    if (stemsRef.current && stemsRef.current.path !== clipPath) {
-      stemsRef.current = null;
-      mixer.clearStems();
-    }
-    mixer.setSettings({ mix, external, volume, muted });
-
-    if ((mix || external) && !stemsRef.current) {
-      const request = { path: clipPath };
-      stemsRef.current = request;
-      window.clipx.getCachedClipTracks(clipPath)
-        .then((tracks) => {
-          if (tracks || stemsRef.current !== request) {
-            return tracks;
-          }
-          mixer.setFallback(clipPath);
-          return window.clipx.extractClipTracks(clipPath);
-        })
-        .then((tracks) => {
-          if (stemsRef.current === request) {
-            mixer.setStems(tracks);
-          }
-        })
-        .catch((error) => {
-          console.error("Failed to load the clip's audio tracks:", error);
-          if (stemsRef.current === request) {
-            stemsRef.current = null;
-          }
-        });
-    }
-  }, [clipPath, mix, external, volume, muted]);
-
-  return useCallback((video, offset, silent) => {
-    followedRef.current = [video, offset, silent];
-    mixerRef.current?.follow(video, offset, silent);
+  return useCallback((clipPath, video, offset, silent) => {
+    const player = playersRef.current.get(clipPath) ?? {};
+    playersRef.current.set(clipPath, player);
+    player.followed = [video, offset, silent];
+    player.mixer?.follow(video, offset, silent);
   }, []);
 }

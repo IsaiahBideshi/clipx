@@ -258,6 +258,17 @@
   font-size: 0.75rem;
   font-weight: 700;
 }
+.clip-added-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #42e2b4;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
 .clip-icon-badge {
   display: inline-flex;
   padding: 4px;
@@ -319,6 +330,10 @@
   background: rgba(144, 202, 249, 0.14);
 }
 
+
+.clip-text {
+  min-width: 0;
+}
 
 .clip-name{
   font-size: 13px;
@@ -430,6 +445,7 @@
 
 .screen-stage-chips {
   display: flex;
+  min-height: 34px;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
@@ -726,7 +742,9 @@
 
 .clip-grid-virtual .clip-thumb,
 .clip-grid-virtual .thumb-placeholder,
-.clip-grid-virtual .skeleton-thumb {
+.clip-grid-virtual .skeleton-thumb,
+.clip-picker-item .clip-thumb,
+.clip-picker-item .thumb-placeholder {
   aspect-ratio: 16 / 9;
   height: auto;
   object-fit: cover;

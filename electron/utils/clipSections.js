@@ -1,6 +1,6 @@
 const TOUCHING_SECONDS = 0.001;
 export const FRAME_MIDDLE_SECONDS = 0.0001;
-const DEFAULTS = { screen: null, speed: 1, muted: false, crop: 0.5 };
+const DEFAULTS = { clip: null, screen: null, speed: 1, muted: false, crop: 0.5 };
 const VERTICAL_RATIO = 9 / 16;
 const MIN_SPEED = 0.1;
 const MAX_SPEED = 10;
@@ -11,7 +11,7 @@ function getGap(section, next) {
 }
 
 function isSameLook(a, b) {
-  return a.screen?.path === b.screen?.path && a.speed === b.speed && a.muted === b.muted && a.crop === b.crop;
+  return a.clip?.path === b.clip?.path && a.screen?.path === b.screen?.path && a.speed === b.speed && a.muted === b.muted && a.crop === b.crop;
 }
 
 export function joinSections(sections) {
@@ -63,9 +63,10 @@ export function areValidSections(sections) {
     Array.isArray(sections) &&
     sections.length > 0 &&
     sections.every((section, index) => {
-      const { start, end, at, speed, crop } = { ...DEFAULTS, ...section };
+      const { start, end, at, clip, speed, crop } = { ...DEFAULTS, ...section };
       return (
         [start, end, at, speed, crop].every(Number.isFinite) &&
+        (!clip || typeof clip.path === "string") &&
         start >= 0 &&
         end > start &&
         speed >= MIN_SPEED &&

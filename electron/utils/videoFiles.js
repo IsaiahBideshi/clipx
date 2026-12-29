@@ -1,7 +1,6 @@
 import fs from "fs";
 import path from "path";
-
-export const VIDEO_EXTENSIONS = [".mp4", ".mkv", ".mov", ".avi", ".flv", ".wmv", ".webm"];
+import { VIDEO_EXTENSIONS } from "./videoExtensions.js";
 
 export function isSupportedVideoFile(filePath) {
   return VIDEO_EXTENSIONS.includes(path.extname(String(filePath || "")).toLowerCase());

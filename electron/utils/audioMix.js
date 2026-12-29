@@ -1,4 +1,5 @@
 const MAX_TRACK_VOLUME = 2;
+export const LEVEL_SEPARATOR = "|";
 export const MIX_LIMITER = "alimiter=level=false:latency=true";
 
 export function getMixTracks(audioTracks) {
@@ -8,9 +9,13 @@ export function getMixTracks(audioTracks) {
     : [];
 }
 
-export function buildMix(tracks, levels) {
+export function getLevelKey(index, addedPath = null) {
+  return addedPath ? `${addedPath}${LEVEL_SEPARATOR}${index}` : index;
+}
+
+export function buildMix(tracks, levels, addedPath = null) {
   const mix = tracks.map((track) => {
-    const level = levels?.[track.index];
+    const level = levels?.[getLevelKey(track.index, addedPath)];
     return { index: track.index, volume: level?.muted ? 0 : (level?.volume ?? 100) / 100 };
   });
   return mix.some((track) => track.volume !== 1) ? mix : null;

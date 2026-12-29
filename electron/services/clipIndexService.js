@@ -7,6 +7,7 @@ import chokidar from "chokidar";
 
 import { getFastFileId, isSameFileContent } from "../utils/hashing.js";
 import { isSkippableMediaDirectory, isSupportedVideoFile } from "../utils/videoFiles.js";
+import { LEVEL_SEPARATOR } from "../utils/audioMix.js";
 import { CLIP_MANIFEST_NAME, getManifestFile } from "../utils/clipManifest.js";
 import { buildClipFilter, buildClipOrder, foldCase, getClipCursor, getSavedGameName, getTagKey, UPLOAD_ID_QUERY } from "../utils/clipFilters.js";
 
@@ -296,10 +297,14 @@ function getRowByPath(filePath) {
     .get(normalizeStoredPath(filePath));
 }
 
+function hidesOriginal(table) {
+  return `COALESCE(json_extract(${table}.saved_metadata_json, '$.merged'), 0) = 0`;
+}
+
 function isHiddenOriginal(filePath) {
   return Boolean(
     getDb()
-      .prepare("SELECT 1 FROM clips WHERE missing = 0 AND json_extract(saved_metadata_json, '$.originalPath') = ?")
+      .prepare(`SELECT 1 FROM clips WHERE missing = 0 AND json_extract(saved_metadata_json, '$.originalPath') = ? AND ${hidesOriginal("clips")}`)
       .get(normalizeStoredPath(filePath))
   );
 }
@@ -337,6 +342,14 @@ export function getSavedClip(originalPath) {
   return rowToClip(row);
 }
 
+function moveDraftSources(oldPath, newPath) {
+  const update = getDb().prepare("UPDATE clip_drafts SET draft_json = replace(draft_json, ?, ?) WHERE instr(draft_json, ?) > 0");
+  for (const end of ['"', LEVEL_SEPARATOR]) {
+    const write = (clipPath) => `${JSON.stringify(clipPath).slice(0, -1)}${end}`;
+    update.run(write(oldPath), write(newPath), write(oldPath));
+  }
+}
+
 export function moveClipReferences(oldPath, newPath) {
   if (oldPath === newPath) {
     return;
@@ -346,6 +359,7 @@ export function moveClipReferences(oldPath, newPath) {
   getDb().prepare("DELETE FROM clip_uploads WHERE path = ?").run(normalizeStoredPath(newPath));
   saveClipDraft(newPath, getClipDraft(oldPath));
   saveClipDraft(oldPath, null);
+  moveDraftSources(normalizeStoredPath(oldPath), normalizeStoredPath(newPath));
   getDb()
     .prepare(`
       UPDATE clips
@@ -441,6 +455,7 @@ function getListedClipsQuery(rootPath, collection, filters) {
           FROM clips saved
           WHERE saved.missing = 0
             AND json_extract(saved.saved_metadata_json, '$.originalPath') = +clips.path
+            AND ${hidesOriginal("saved")}
         )
         ${filter.where}
     `,

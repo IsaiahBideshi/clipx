@@ -13,6 +13,28 @@
   background: linear-gradient(165deg, #191b21 0%, #121419 58%, #0f1015 100%);
 }
 
+.advanced-editor-drop {
+  position: absolute;
+  inset: 6px;
+  z-index: 5;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  border: 2px dashed #42e2b4;
+  border-radius: 14px;
+  pointer-events: none;
+}
+
+.advanced-editor-drop span {
+  margin-top: 10px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: #42e2b4;
+  color: #0f1015;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
 .advanced-editor-header {
   display: flex;
   flex-shrink: 0;
@@ -173,6 +195,12 @@
   font-weight: 400;
   color: rgba(255, 255, 255, 0.6);
   font-variant-numeric: tabular-nums;
+}
+
+.volumes-heading {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sound-options .part-options-note {

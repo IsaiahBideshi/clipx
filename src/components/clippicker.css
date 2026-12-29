@@ -1,0 +1,99 @@
+.clip-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+  width: min(920px, 92vw);
+  height: min(680px, 86vh);
+  padding: 22px 24px;
+}
+
+.clip-picker-header,
+.clip-picker-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+}
+
+.clip-picker-header h3 {
+  margin: 0;
+  color: #f7f8ff;
+}
+
+.clip-picker-header .MuiTextField-root {
+  width: 260px;
+  margin-left: auto;
+}
+
+.clip-picker-actions {
+  justify-content: flex-end;
+}
+
+.clip-picker-actions p {
+  margin: 0 auto 0 0;
+}
+
+.clip-picker-list {
+  flex: 1;
+  min-height: 0;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.clip-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px;
+}
+
+.clip-picker-item {
+  position: relative;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.clip-picker-item .clip-card {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  box-shadow: none;
+  transform: none;
+}
+
+.clip-picker-item .clip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clip-picker-item[aria-pressed="true"] .clip-card {
+  border-color: #90caf9;
+  background: rgba(144, 202, 249, 0.14);
+}
+
+.clip-picker-item[aria-pressed="true"] .clip-screens-badge {
+  display: none;
+}
+
+.clip-picker-order {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #90caf9;
+  color: #10131a;
+  font-size: 0.85rem;
+  font-weight: 700;
+}

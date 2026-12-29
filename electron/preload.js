@@ -1,9 +1,10 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("clipx", {
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   getFolderStorage: (folderPath) => ipcRenderer.invoke("get-folder-storage", folderPath),
   pickVideoFile: () => ipcRenderer.invoke("pick-video-file"),
+  getFilePath: (file) => webUtils.getPathForFile(file),
   scanFolder: (folderPath) => ipcRenderer.invoke("scan-folder", folderPath),
   listLocalClips: (options) => ipcRenderer.invoke("local-clips:list", options),
   getLocalClipSummary: (options) => ipcRenderer.invoke("local-clips:summary", options),
