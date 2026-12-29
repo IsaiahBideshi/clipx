@@ -49,7 +49,7 @@ export function getGameMapping(mappings, exePath) {
 }
 
 export function findAssignedProcess(processes, mappings) {
-  const assigned = new Set(Object.keys(mappings).filter((key) => !/[\\/]/.test(key)));
+  const assigned = new Set(Object.keys(mappings).filter((key) => !/[\\/]/.test(key) && !mappings[key].excluded));
   if (!assigned.size) {
     return null;
   }
@@ -62,6 +62,13 @@ export function isLikelyGame(exePath, knownGamePaths = new Set()) {
     return false;
   }
   return knownGamePaths.has(lower) || GAME_FOLDER_PATTERNS.some((pattern) => pattern.test(lower));
+}
+
+export function isDetectableGame(exePath, mappings, knownGamePaths = new Set()) {
+  if (mappings[getExeName(exePath).toLowerCase()]?.excluded) {
+    return false;
+  }
+  return Boolean(getGameMapping(mappings, exePath)) || isLikelyGame(exePath, knownGamePaths);
 }
 
 export function getSteamInstall(exePath) {

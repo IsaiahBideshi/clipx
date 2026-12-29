@@ -108,13 +108,15 @@ function GameSearch({ value = null, autoFocus = false, onChange, onBlur }) {
   );
 }
 
-function GameAssignmentsDialog({ onClose }) {
-  const [assignments, setAssignments] = useState([]);
+function GameAssignmentsDialog({ excluded = false, onClose }) {
+  const [allAssignments, setAssignments] = useState([]);
   const [runningApps, setRunningApps] = useState(null);
   const [draft, setDraft] = useState(null);
   const [opener] = useState(() => document.activeElement);
   const addButtonRef = useRef(null);
   const backdropProps = useBackdropClose(onClose, true);
+  const assignments = allAssignments.filter((assignment) => assignment.excluded === excluded);
+  const rowClass = `game-assignments-row${excluded ? " game-assignments-row--excluded" : ""}`;
 
   useEffect(() => {
     const root = document.getElementById("root");
@@ -160,15 +162,17 @@ function GameAssignmentsDialog({ onClose }) {
   async function updateDraft(change) {
     const next = { ...draft, ...change };
     setDraft(next);
-    if (!next.game?.id || !next.exe) {
+    if (!next.exe || (!excluded && !next.game?.id)) {
       return;
     }
 
-    const updated = await window.clipx.assignGame(next.exe, { id: next.game.id, name: next.game.name, image: next.game.image })
-      .catch((err) => {
-        console.error("Failed to assign the game:", err);
-        return null;
-      });
+    const saving = excluded
+      ? window.clipx.excludeGame(next.exe)
+      : window.clipx.assignGame(next.exe, { id: next.game.id, name: next.game.name, image: next.game.image });
+    const updated = await saving.catch((err) => {
+      console.error(excluded ? "Failed to exclude the app:" : "Failed to assign the game:", err);
+      return null;
+    });
     if (updated) {
       setAssignments(updated);
       setDraft((current) => (current === next ? null : current));
@@ -188,17 +192,17 @@ function GameAssignmentsDialog({ onClose }) {
   return createPortal(
     <div className="delete-modal" {...backdropProps}>
       <div className="delete-modal-content game-assignments-modal" role="dialog" aria-modal="true" aria-labelledby="game-assignments-title">
-        <h3 id="game-assignments-title">Assigned games</h3>
-        <div className="game-assignments-row game-assignments-head">
+        <h3 id="game-assignments-title">{excluded ? "Excluded apps" : "Assigned games"}</h3>
+        <div className={`${rowClass} game-assignments-head`}>
           <span>#</span>
-          <span>Game</span>
+          {!excluded && <span>Game</span>}
           <span>Process</span>
         </div>
         <div className="game-assignments-list">
           {assignments.map((assignment, index) => (
-            <div className="game-assignments-row" key={assignment.exe}>
+            <div className={rowClass} key={assignment.exe}>
               <span>{index + 1}</span>
-              <span className="game-assignments-cell" title={assignment.game?.name}>{assignment.game?.name}</span>
+              {!excluded && <span className="game-assignments-cell" title={assignment.game?.name}>{assignment.game?.name}</span>}
               <span className="app-option game-assignments-process" title={assignment.exe}>
                 <TrackIcon kind="app" exe={assignment.exe} />
                 <span className="game-assignments-cell">{assignment.exe}</span>
@@ -209,12 +213,13 @@ function GameAssignmentsDialog({ onClose }) {
             </div>
           ))}
           {draft && (
-            <div className="game-assignments-row">
+            <div className={rowClass}>
               <span>{assignments.length + 1}</span>
-              <GameSearch autoFocus value={draft.game} onChange={(game) => updateDraft({ game })} />
+              {!excluded && <GameSearch autoFocus value={draft.game} onChange={(game) => updateDraft({ game })} />}
               <FormControl size="small" fullWidth>
                 <InputLabel id="assign-app-label">Running app</InputLabel>
                 <Select
+                  autoFocus={excluded}
                   labelId="assign-app-label"
                   label="Running app"
                   value={draft.exe}
@@ -241,7 +246,9 @@ function GameAssignmentsDialog({ onClose }) {
           )}
           {!assignments.length && !draft && (
             <p className="card-copy game-assignments-empty">
-              No games assigned. Add one for a game that's running under an app ClipX doesn't recognize.
+              {excluded
+                ? "No apps excluded. Add one that ClipX keeps mistaking for a game."
+                : "No games assigned. Add one for a game that's running under an app ClipX doesn't recognize."}
             </p>
           )}
         </div>
@@ -365,6 +372,7 @@ export default function Recording() {
   const [capturingHotkey, setCapturingHotkey] = useState(false);
   const [changingGame, setChangingGame] = useState(false);
   const [showingAssignments, setShowingAssignments] = useState(false);
+  const [showingExclusions, setShowingExclusions] = useState(false);
   const [microphones, setMicrophones] = useState(null);
   const loadedRef = useRef(false);
   const clippingState = useClippingState();
@@ -471,6 +479,10 @@ export default function Recording() {
       console.error("Failed to set the detected game:", err);
     });
     setChangingGame(false);
+  }
+
+  function excludeDetected(exe) {
+    window.clipx?.excludeGame?.(exe).catch((err) => console.error("Failed to exclude the app:", err));
   }
 
   if (!options) {
@@ -657,9 +669,14 @@ export default function Recording() {
         <section className="settings-card recording-card--wide">
           <div className="recording-card-header">
             <h4>Game detection</h4>
-            <Button size="small" disabled={!recording.clipDetectGame} onClick={() => setShowingAssignments(true)}>
-              Assigned games
-            </Button>
+            <div>
+              <Button size="small" disabled={!recording.clipDetectGame} onClick={() => setShowingAssignments(true)}>
+                Assigned games
+              </Button>
+              <Button size="small" disabled={!recording.clipDetectGame} onClick={() => setShowingExclusions(true)}>
+                Excluded apps
+              </Button>
+            </div>
           </div>
           <div className="recording-row">
             <FormControlLabel
@@ -687,7 +704,10 @@ export default function Recording() {
                   </p>
                 </div>
                 {!changingGame && (
-                  <Button size="small" onClick={() => setChangingGame(true)}>Change</Button>
+                  <>
+                    <Button size="small" onClick={() => setChangingGame(true)}>Change</Button>
+                    <Button size="small" onClick={() => excludeDetected(detected.exe)}>Not a game</Button>
+                  </>
                 )}
                 {changingGame && (
                   <GameSearch autoFocus onChange={pickGame} onBlur={() => setChangingGame(false)} />
@@ -745,6 +765,7 @@ export default function Recording() {
 
       <p className="card-copy recording-credit">Recording powered by OBS Studio (GPLv2).</p>
       {showingAssignments && <GameAssignmentsDialog onClose={() => setShowingAssignments(false)} />}
+      {showingExclusions && <GameAssignmentsDialog excluded onClose={() => setShowingExclusions(false)} />}
     </div>
   );
 }

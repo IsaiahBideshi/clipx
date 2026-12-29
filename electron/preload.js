@@ -186,6 +186,7 @@ contextBridge.exposeInMainWorld("clipx", {
   listRunningApps: () => ipcRenderer.invoke("clipping:list-running-apps"),
   listGameAssignments: () => ipcRenderer.invoke("clipping:list-game-assignments"),
   assignGame: (exe, game) => ipcRenderer.invoke("clipping:assign-game", exe, game),
+  excludeGame: (exe) => ipcRenderer.invoke("clipping:exclude-game", exe),
   removeGameAssignment: (exe) => ipcRenderer.invoke("clipping:remove-game-assignment", exe),
   getClipGroup: (clipPath) => ipcRenderer.invoke("local-clips:get-group", clipPath),
   getLocalClip: (clipPath) => ipcRenderer.invoke("local-clips:get", clipPath),

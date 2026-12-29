@@ -5,6 +5,7 @@ import {
   getGameMapping,
   getSteamInstall,
   guessGameName,
+  isDetectableGame,
   isLikelyGame,
   parseGameConfigStore,
   parseSteamAppManifest,
@@ -77,6 +78,22 @@ test("finds a running app that has a game assigned", () => {
   assert.deepEqual(findAssignedProcess(processes, mappings), { pid: 1200, exeName: "Plutonium-Bootstrapper-Win32.exe" });
   assert.equal(findAssignedProcess(processes.slice(0, 2), mappings), null);
   assert.equal(findAssignedProcess(processes, { "c:\\games\\x\\game.exe": {} }), null);
+});
+
+test("never detects an excluded app, wherever it's installed", () => {
+  const wallpaper = "C:\\Steam\\steamapps\\common\\wallpaper_engine\\wallpaper64.exe";
+  const known = new Set([wallpaper.toLowerCase()]);
+  const mappings = {
+    [wallpaper.toLowerCase()]: { game: { id: 1 } },
+    "wallpaper64.exe": { exe: "wallpaper64.exe", excluded: true, source: "user" },
+    "launcher.exe": { exe: "launcher.exe", game: { id: 2 }, source: "user" },
+  };
+  assert.equal(isDetectableGame(wallpaper, {}, known), true);
+  assert.equal(isDetectableGame(wallpaper, mappings, known), false);
+  assert.equal(isDetectableGame("Wallpaper64.exe", mappings), false);
+  assert.equal(isDetectableGame("D:\\Odd\\launcher.exe", mappings), true);
+  assert.equal(isDetectableGame("C:\\Windows\\explorer.exe", mappings), false);
+  assert.equal(findAssignedProcess([{ pid: 7, exeName: "wallpaper64.exe" }], mappings), null);
 });
 
 test("finds the full path of a game whose path can't be read", () => {

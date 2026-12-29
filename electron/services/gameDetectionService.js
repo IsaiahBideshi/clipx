@@ -13,7 +13,7 @@ import {
   getGameMapping,
   getSteamInstall,
   guessGameName,
-  isLikelyGame,
+  isDetectableGame,
   parseGameConfigStore,
   parseSteamAppManifest,
   resolveKnownGamePath,
@@ -231,7 +231,7 @@ async function poll() {
     const foreground = getForegroundWindow();
     const foregroundPath = resolveKnownGamePath(foreground?.exePath, knownGamePaths);
     let target = null;
-    if (foregroundPath && (getGameMapping(getMappings(), foregroundPath) || isLikelyGame(foregroundPath, knownGamePaths))) {
+    if (foregroundPath && isDetectableGame(foregroundPath, getMappings(), knownGamePaths)) {
       target = { exePath: foregroundPath, pid: foreground.pid };
     } else if (!current) {
       const assigned = findAssignedProcess(listProcesses(), getMappings());
@@ -336,7 +336,7 @@ export async function listRunningApps() {
 export function listGameAssignments() {
   return Object.entries(getMappings())
     .filter(([key, value]) => !/[\\/]/.test(key) && value.source === "user")
-    .map(([key, value]) => ({ exe: value.exe || key, game: value.game }))
+    .map(([key, value]) => ({ exe: value.exe || key, game: value.game, excluded: Boolean(value.excluded) }))
     .sort((a, b) => a.exe.localeCompare(b.exe));
 }
 
@@ -362,15 +362,34 @@ export async function assignGameToExe(exe, game) {
   return listGameAssignments();
 }
 
+export async function excludeGame(exe) {
+  const exeName = getExeName(exe);
+  if (!exeName) {
+    return listGameAssignments();
+  }
+
+  getMappings()[exeName.toLowerCase()] = { exe: exeName, excluded: true, source: "user" };
+  await saveMappings();
+
+  const isExcluded = (entry) => entry && getExeName(entry.exePath).toLowerCase() === exeName.toLowerCase();
+  if (isExcluded(lastGame)) {
+    lastGame = null;
+  }
+  if (isExcluded(current)) {
+    current = null;
+    onGameChange(getCurrentGame());
+  }
+  return listGameAssignments();
+}
+
 export async function removeGameAssignment(exe) {
   const exeName = getExeName(exe).toLowerCase();
   delete getMappings()[exeName];
   await saveMappings();
 
   if (current && getExeName(current.exePath).toLowerCase() === exeName) {
-    const mapped = getGameMapping(getMappings(), current.exePath);
-    if (mapped || isLikelyGame(current.exePath, knownGamePaths)) {
-      current.game = mapped?.game || null;
+    if (isDetectableGame(current.exePath, getMappings(), knownGamePaths)) {
+      current.game = getGameMapping(getMappings(), current.exePath)?.game || null;
       current.lookedUpAt = 0;
     } else {
       current = null;

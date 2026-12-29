@@ -13,6 +13,7 @@ import {
 } from "../services/obsService.js";
 import {
   assignGameToExe,
+  excludeGame,
   listGameAssignments,
   listRunningApps,
   removeGameAssignment,
@@ -33,5 +34,6 @@ export function registerClippingIpcHandlers() {
   ipcMain.handle("clipping:list-running-apps", () => listRunningApps());
   ipcMain.handle("clipping:list-game-assignments", () => listGameAssignments());
   ipcMain.handle("clipping:assign-game", (_event, exe, game) => assignGameToExe(String(exe || ""), game));
+  ipcMain.handle("clipping:exclude-game", (_event, exe) => excludeGame(String(exe || "")));
   ipcMain.handle("clipping:remove-game-assignment", (_event, exe) => removeGameAssignment(String(exe || "")));
 }
