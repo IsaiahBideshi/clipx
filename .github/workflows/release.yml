@@ -149,6 +149,7 @@ jobs:
     concurrency:
       group: promote-vercel
       cancel-in-progress: false
+      queue: max
 
     steps:
       - name: Promote this commit's Vercel deployment
