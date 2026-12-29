@@ -1,5 +1,28 @@
 # Announcements
 
+# v1.4.0 Edit your clips in ClipX
+
+ClipX now has a full video editor.
+
+1. Open a clip in Local Files and click Open Editor.
+2. To cut something out, move the playhead to where it starts and press S, then do the same where it ends. Click the part in between and press Delete.
+3. Use the Text, Images, Audio and Effects tabs to add subtitles, GIFs, sounds, zooms and blurs.
+4. Click Add clip to join more clips into the same video.
+5. Open the Publish tab to save or upload it.
+
+Your edits are saved as you go. If you only want to trim a clip, you can still do that without opening the editor.
+
+# v1.4.0 React and comment on your friends' clips
+
+Clips in the Library now have views, reactions and comments.
+
+1. Open a clip in the Library to react to it or leave a comment. Type @ to mention a friend.
+2. Check Pin to under your comment to attach it to that moment in the clip.
+3. On your own clips, use Who can comment to choose between friends, tagged friends or nobody.
+4. Right-click a clip to copy its link or download it. You can download public clips and your own.
+
+You can also sort the Library by views, reactions or comments, or show only your private clips. The bell tells you when someone reacts, comments or mentions you.
+
 # v1.3.0 Clip your games in ClipX
 
 ClipX can now record clips by itself.
