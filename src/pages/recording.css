@@ -253,6 +253,10 @@
   padding: 6px 12px;
 }
 
+.game-assignments-row--excluded {
+  grid-template-columns: 24px minmax(0, 1fr) 32px;
+}
+
 .game-assignments-row .detected-game-search {
   min-width: 0;
 }

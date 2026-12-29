@@ -179,6 +179,7 @@ Clip notifications are ClipX's own overlay, not Windows toasts (Focus Assist hid
 - IGDB ids are resolved via `/api/games?steam=<appid>` (Steam installs) or name search. IGDB needs a signed-in user.
 - Matches and user corrections are cached in `userData/games.json`.
 - Users can assign a game to any app on the Recording page (for launchers with odd exe names, e.g. Plutonium). Those are stored by exe name (`games.json` keys without a path) and count as the game while that process is running, even when it isn't in front.
+- Apps wrongly detected as games can be excluded with **Not a game** or the **Excluded apps** list on the Recording page. An exclusion is a `games.json` entry keyed by exe name with `excluded: true`, so an app is either assigned or excluded, never both. It wins over cached matches, `GameConfigStore` and install folders.
 - The detected game lasts until its process exits (the Recording page clears it then). A clip is tagged with the current game, or with one that closed within the clip's length.
 - On the server, `/api/games` reads `IGDB_CLIENT_ID` + `IGDB_CLIENT_SECRET`, so the app needs no IGDB keys. `api-handlers/igdb.js` gets a Twitch app token from those, keeps it in memory and gets a new one when IGDB answers 401. If game search breaks with Twitch token errors, check the secret in Vercel.
 
