@@ -138,6 +138,21 @@ test("cutting works with a screen file, a custom mix and no sound", async () => 
   assert.deepEqual(await getStreams(silentPath), ["Video h264"]);
 });
 
+test("a mix ends on time when its first track is shorter than the others", async () => {
+  const sourcePath = path.join(dir, "uneven.mp4");
+  await run(ffmpegPath, ["-i", clipPath, "-map", "0", "-c", "copy", "-filter_complex", "[0:a:1]atrim=duration=3.5[short]", "-map", "-0:a:1", "-map", "-0:a:2", "-map", "[short]", "-map", "0:a:2", "-c:a:1", "aac", sourcePath]);
+  const mix = [{ index: 2, volume: 0.5 }, { index: 3, volume: 1 }];
+  const render = async (name, sections, sounds) => {
+    const outputPath = path.join(dir, name);
+    await renderClip(sourcePath, sections, outputPath, { getInfo, mix, sounds, signal: AbortSignal.timeout(20_000) });
+    assert.ok(Math.abs((await getDuration(outputPath, "a")) - 2) < 0.05);
+    assert.deepEqual(await getSilences(outputPath), []);
+  };
+
+  await render("uneven-cut.mp4", [{ start: 0, end: 1, at: 0 }, { start: 3, end: 4, at: 1 }]);
+  await render("uneven-sounds.mp4", [{ start: 2, end: 4, at: 2 }], [{ ...(await makeSound()), at: 2.5, length: 0.5 }]);
+});
+
 async function getSilences(filePath) {
   const { stderr } = await run(ffmpegPath, ["-hide_banner", "-i", filePath, "-af", "silencedetect=noise=-50dB:d=0.2", "-f", "null", "-"]);
   return [...stderr.matchAll(/silence_start: ([\d.-]+)[^]*?silence_end: ([\d.]+)/g)].map(([, from, to]) => [Number(from), Number(to)]);

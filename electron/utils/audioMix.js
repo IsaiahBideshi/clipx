@@ -1,6 +1,7 @@
 const MAX_TRACK_VOLUME = 2;
 export const LEVEL_SEPARATOR = "|";
 export const MIX_LIMITER = "alimiter=level=false:latency=true";
+const FILL_MISSING_TIMES = "asetpts='if(isnan(PTS),STARTPTS+NB_CONSUMED_SAMPLES/SR/TB,PTS)'";
 
 export function getMixTracks(audioTracks) {
   const tracks = Array.isArray(audioTracks) ? audioTracks : [];
@@ -35,7 +36,7 @@ export function buildAudioFilter(mix, audioInput, label) {
 
   const inputs = tracks.map((track, position) => `[${audioInput}:a:${track.index - 1}]volume=${track.volume}[${label}${position}]`).join(";");
   const labels = tracks.map((_track, position) => `[${label}${position}]`).join("");
-  return `${inputs};${labels}amix=inputs=${tracks.length}:normalize=0`;
+  return `${inputs};${labels}amix=inputs=${tracks.length}:normalize=0,${FILL_MISSING_TIMES}`;
 }
 
 export function buildAudioOutputOptions(mix, audioInput = 0) {
