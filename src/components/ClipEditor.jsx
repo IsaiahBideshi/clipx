@@ -36,6 +36,7 @@ import MovieEditIcon from "@mui/icons-material/MovieEdit";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import fallBackThumb from "../assets/thumbnail.svg";
 import { usePlayerPrefs } from "../lib/playerPrefs.js";
+import { usePanelOpen } from "../lib/panelOpen.js";
 import { useBackdropClose } from "../lib/modalClose.js";
 
 
@@ -93,7 +94,7 @@ export default function ClipEditor({
   const [linkedClip, setLinkedClip] = useState(null);
   const isSavedClip = clip.collection === "saved";
 
-  const [timelineOpen, setTimelineOpen] = useState(false);
+  const [timelineOpen, toggleTimeline] = usePanelOpen("timeline");
   const [isEdittingClipName, setIsEdittingClipName] = useState(false);
   const [clipName, setClipName] = useState(null);
   const [clipNameError, setClipNameError] = useState("");
@@ -312,7 +313,7 @@ export default function ClipEditor({
             <button
               type="button"
               className="audio-mixer-toggle"
-              onClick={() => setTimelineOpen((value) => !value)}
+              onClick={toggleTimeline}
               onPointerUp={() => document.activeElement?.blur()}
               aria-expanded={timelineOpen}
             >

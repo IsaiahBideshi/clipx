@@ -1,10 +1,10 @@
-import { useState } from "react";
 import { IconButton, Slider } from "@mui/material";
 import GraphicEqIcon from "@mui/icons-material/GraphicEq";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import VolumeUpIcon from "@mui/icons-material/VolumeUp";
 import VolumeOffIcon from "@mui/icons-material/VolumeOff";
 import TrackIcon from "./TrackIcon.jsx";
+import { usePanelOpen } from "../lib/panelOpen.js";
 
 const DEFAULT_LEVEL = { volume: 100, muted: false };
 
@@ -16,7 +16,8 @@ function getTrackLabel(track, game) {
 }
 
 export default function AudioMixer({ tracks, levels, game, onChange, alwaysOpen = false }) {
-  const [open, setOpen] = useState(alwaysOpen);
+  const [savedOpen, toggleOpen] = usePanelOpen("audioTracks");
+  const open = alwaysOpen || savedOpen;
   const changed = tracks.some((track) => levels[track.index]?.muted || (levels[track.index]?.volume ?? 100) !== 100);
 
   function updateLevel(index, patch) {
@@ -31,7 +32,7 @@ export default function AudioMixer({ tracks, levels, game, onChange, alwaysOpen 
     <div className="audio-mixer" data-disable-global-hotkeys>
       <div className="audio-mixer-header">
         {!alwaysOpen && (
-          <button type="button" className="audio-mixer-toggle" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+          <button type="button" className="audio-mixer-toggle" onClick={toggleOpen} aria-expanded={open}>
             <GraphicEqIcon fontSize="small" />
             <span>Audio tracks</span>
             {changed && <span className="audio-mixer-badge">Custom mix</span>}
