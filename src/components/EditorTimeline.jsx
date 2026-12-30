@@ -21,7 +21,7 @@ function Playhead({ currentTime, getTime, scale, width, scrollRef, dragRef }) {
   const [time, setTime] = useState(currentTime);
   const lastTimeRef = useRef(time);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!getTime) {
       setTime(currentTime);
       return undefined;
